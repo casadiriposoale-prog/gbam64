@@ -116,7 +116,6 @@ static void RawPacketHandler(int address, int length)
 
     if (length < NIFI_HEADER_SIZE + (int)sizeof(packet) ||
         length > (int)sizeof(buffer)) {
-        invalidPackets++;
         return;
     }
 
@@ -343,15 +342,13 @@ int main(void)
         ProcessReceivedPackets();
 
         u16 keys = keysHeld();
-        u8 packetType = peerKnown ? NIFI_PACKET_DATA : NIFI_PACKET_HELLO;
-
-        // Discovery beacons are sent at 10 Hz; once a peer is found,
-        // stream compact input/sequence packets every VBlank.
-        if (!peerKnown || (frameCounter % 6) == 0)
+        // Discovery beacons are sent at 10 Hz. Once a peer is found,
+        // compact DATA packets are exchanged every VBlank.
+        if ((frameCounter % 6) == 0)
             SendNifiPacket(NIFI_PACKET_HELLO, keys);
 
         if (peerKnown)
-            SendNifiPacket(packetType, keys);
+            SendNifiPacket(NIFI_PACKET_DATA, keys);
 
         if (keysDown() & KEY_A) {
             txPackets = 0;
