@@ -101,3 +101,40 @@ jobs:
           path: GBARunner2/build/*.nds
           if-no-files-found: error
           retention-days: 30
+
+  baseline-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch unmodified GBARunner2
+        run: |
+          git clone --no-checkout https://github.com/Gericom/GBARunner2.git "$GITHUB_WORKSPACE/GBARunner2-baseline"
+          git -C "$GITHUB_WORKSPACE/GBARunner2-baseline" fetch --depth=1 origin 0b8bbe3a331cee8a23cd292b0716ed7f997fce29
+          git -C "$GITHUB_WORKSPACE/GBARunner2-baseline" checkout --detach FETCH_HEAD
+
+      - name: Compare unmodified build with current Linux toolchain
+        run: |
+          docker pull devkitpro/devkitarm:latest
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/GBARunner2-baseline:/work/GBARunner2" \
+            -w /work/GBARunner2 \
+            devkitpro/devkitarm:latest \
+            bash -lc '
+              set -e
+              git config --global --add safe.directory /work/GBARunner2
+              objcopy_path="$(find "$DEVKITARM" -type f -name objcopy | head -n1)"
+              test -n "$objcopy_path"
+              ln -sf "$objcopy_path" "$DEVKITARM/bin/arm-none-eabi-objcopy.exe"
+              set +e
+              make > /tmp/baseline-build.log 2>&1
+              status=$?
+              set -e
+              cat /tmp/baseline-build.log
+              echo "Unmodified upstream make exit code: $status"
+              if [ "$status" -ne 0 ] && grep -q "PHDR 3 paddr expected" /tmp/baseline-build.log; then
+                echo "Confirmed: unmodified upstream also hits the ndstool PHDR check."
+              elif [ "$status" -eq 0 ]; then
+                echo "Unmodified upstream builds successfully with this toolchain."
+              else
+                echo "Unmodified upstream failed for a different reason."
+              fi
+            '
