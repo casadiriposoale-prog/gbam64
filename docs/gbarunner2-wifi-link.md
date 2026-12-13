@@ -45,19 +45,13 @@ Release: https://github.com/Gericom/GBARunner2/releases/tag/v20200217-194452_0b8
 
 For the intended setup, start with the 3DS build on the New 3DS through TWiLight Menu++ on SD, and the DS ARM9-DLDI build on the DS Lite R4. If the R4 cannot launch the ARM9-DLDI build, try the ARM7-DLDI DS build. The mixed 3DS/DS configuration is not yet confirmed.
 
-## Pairing configuration
+## Pairing configuration: upstream legacy behavior
 
-The upstream settings parser reads `/_gba/gbarunner2.ini`. Its `[link]` section accepts two 12-character hexadecimal MAC addresses with no colons or hyphens:
+The original upstream `wifi_link` build reads `masterMac` and `slaveMac` from `/_gba/gbarunner2.ini`. That is a limitation of the old upstream implementation, not a requirement of NiFi itself.
 
-```ini
-[link]
-masterMac=001122334455
-slaveMac=AABBCCDDEEFF
-```
+This project is replacing that manual pairing step with automatic NiFi discovery. The 0.3 diagnostic tests the raw-frame discovery/peer handshake and does not ask the user to enter or copy any MAC address.
 
-The example values above are placeholders, not real console addresses. Use the actual values displayed by the 0.2 diagnostic on the two consoles. Put the same `masterMac` and `slaveMac` pair in the INI file on both SD cards. The console whose MAC matches `masterMac` becomes the master; the other becomes the slave.
-
-Do not open and save GBARunner2 settings after manually editing the MAC values: the upstream forum instructions warn that the settings screen can overwrite them.
+The old INI format is documented here only to explain the behavior of the unmodified upstream GBARunner2 build. It is not part of the intended user setup for the automatic-discovery fork.
 
 ## Test sequence
 
