@@ -1,11 +1,4 @@
-From: GBARunner2 Wi-Fi-Link auto NiFi discovery
-Base: Gericom/GBARunner2 wifi_link branch
-
-This patch replaces static masterMac/slaveMac pairing with automatic
-broadcast discovery and deterministic MAC-based master/slave assignment.
-It retains the existing compact SIO packet layout (command in addr3),
-so it does not switch the serial bridge to the separate LLC/SNAP format.
-
+diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
 --- a/arm7/source/sio/sio.cpp
 +++ b/arm7/source/sio/sio.cpp
 @@ -10,6 +10,152 @@
@@ -363,6 +356,7 @@ so it does not switch the serial bridge to the separate LLC/SNAP format.
  
  void sio_sendSimplePacket(wifi_macaddr_t* dst, u8 cmd, u8 arg0, u16 arg1, u16 arg2)
 
+diff --git a/arm7/source/sio/sio.h b/arm7/source/sio/sio.h
 --- a/arm7/source/sio/sio.h
 +++ b/arm7/source/sio/sio.h
 @@ -30,4 +30,5 @@
@@ -372,6 +366,7 @@ so it does not switch the serial bridge to the separate LLC/SNAP format.
 +void sio_update();
  void sio_sendSimplePacket(wifi_macaddr_t* dst, u8 cmd, u8 arg0, u16 arg1, u16 arg2);
 
+diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
 --- a/arm7/source/main.cpp
 +++ b/arm7/source/main.cpp
 @@ -166,7 +166,9 @@
@@ -386,6 +381,7 @@ so it does not switch the serial bridge to the separate LLC/SNAP format.
  		// 	if (!(REG_KEYXY & 1))
  		// 		gba_sound_resync();
 
+diff --git a/arm7/source/wifi/wifi.cpp b/arm7/source/wifi/wifi.cpp
 --- a/arm7/source/wifi/wifi.cpp
 +++ b/arm7/source/wifi/wifi.cpp
 @@ -377,7 +377,7 @@
@@ -398,6 +394,7 @@ so it does not switch the serial bridge to the separate LLC/SNAP format.
  	wifi_setReceiveMode(WIFI_BB_CCA_MODE_CS, 0x1F);
  	//wifi_shutdown();
 
+diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
 --- a/arm9/source/settings.vram.cpp
 +++ b/arm9/source/settings.vram.cpp
 @@ -36,10 +36,6 @@
