@@ -50,7 +50,7 @@ static volatile u32 invalidPackets;
 static volatile u32 txErrors;
 static volatile u8 lastSioCommand;
 static u16 ieeeSequence;
-static bool isMaster;
+static volatile bool isMaster;
 
 static bool MacEqual(const u8 *a, const u8 *b)
 {
@@ -252,9 +252,6 @@ int main(void)
         swiWaitForVBlank();
         scanKeys();
         frameCounter++;
-
-        // DSWiFi dispatches raw packet callbacks from Wifi_Update().
-        Wifi_Update();
 
         if (peerKnown &&
             frameCounter - lastPeerSeenFrame > GWL_PEER_TIMEOUT)
