@@ -2,44 +2,57 @@
 
 Experimental local wireless transport and GBA Link Cable research for Nintendo DS-family consoles, with Mario Kart: Super Circuit as the first target.
 
-## Current milestone: 0.2 MAC finder + transport diagnostic
+## Current milestone: 0.3 NiFi direct discovery diagnostic
 
-The current program is a DS-mode diagnostic built with BlocksDS and DSWiFi. It displays the console's Wi-Fi MAC address (12 hexadecimal digits) and tests Host/Client local packet exchange.
+The 0.3 program uses the DS NiFi raw-frame approach:
 
-**It is not yet a GBA Link Cable emulator and does not itself enable Mario Kart multiplayer.**
+- Raw IEEE 802.11 data frames in promiscuous mode.
+- Fixed local channel 10.
+- Broadcast discovery packets.
+- Automatic peer detection and internal hardware identity.
+- No access point, router, Internet connection, or manual MAC entry.
 
-## Target hardware
+The MAC address is used internally to distinguish the peer from our own frames. The user does not need to look it up, type it, or edit an INI file.
+
+**This is a wireless transport diagnostic, not yet a GBA Link Cable emulator. It does not yet enable Mario Kart multiplayer.**
+
+## Hardware target
 
 - Nintendo DS / DS Lite running the program from an R4 flashcart.
-- New Nintendo 3DS running the same diagnostic from TWiLight Menu++ on the SD card in DS mode.
+- New Nintendo 3DS running the same `.nds` from TWiLight Menu++ in DS compatibility mode.
 
-## Controls
+## Test
 
-- X: Host, create the local room.
-- Y: Join, scan for the matching GBA-WLINK room.
-- START: disconnect or exit.
+1. Copy the same `gba_wireless_link_03.nds` to both consoles.
+2. Launch it on both consoles.
+3. Keep the consoles nearby.
+4. Both should automatically discover each other.
+5. Confirm that TX and RX counters increase on both screens.
+6. Press A to reset counters, START to exit.
 
-Start HOST on one console, then JOIN on the other. The Host advertises a Nintendo DS local multiplayer access point. No router or Internet is needed.
+No HOST/JOIN selection and no manual MAC configuration are needed for this discovery test.
 
-At the main menu, note the line **WI-FI MAC**. It is printed as 12 hexadecimal characters without separators. Run the program on both consoles and record both addresses.
+## Why this transport
 
-## Mario Kart Super Circuit: existing Wi-Fi Link research
+The original GBARunner2 `wifi_link` branch already forwards GBA SIO traffic through raw DS Wi-Fi frames, but it expects fixed `masterMac` and `slaveMac` values in `/_gba/gbarunner2.ini`. This project is testing a broadcast discovery/peer handshake so that those addresses can be learned automatically.
 
-A pre-existing experimental branch of GBARunner2, `wifi_link`, emulates GBA serial transfers over local DS Wi-Fi. Its source includes multiplayer-mode SIO handling and a `/_gba/gbarunner2.ini` configuration containing `masterMac` and `slaveMac`.
+The low-level raw-frame approach is preferred for GBA SIO traffic. High-level lobby protocols with timer-driven acknowledgement/retry queues are useful for ordinary game state, but may add unnecessary latency to emulated serial transfers.
 
-Gericom reported a complete Mario Kart: Super Circuit race over this link on two DS Lite consoles in 2019. The same post explicitly says that DSi/3DS hardware had not been tested. Therefore, the New 3DS + DS Lite combination remains an important hardware test, not a confirmed result.
+## Mario Kart Super Circuit: next integration milestone
 
-See [the integration notes](docs/gbarunner2-wifi-link.md) for the prebuilt runner variants and configuration format.
+After the mixed DS Lite + New 3DS transport test passes, the next task is to port automatic peer discovery into the GBARunner2 SIO bridge, replace static MAC configuration, and preserve the GBA multiplayer transfer timing/state machine.
 
-## Build and download
+The user-provided USA ROM was matched to the public `jellees/mksc` target revision:
+- Game code: `AMKE`
+- Size: 4,194,304 bytes
+- SHA-1: `9d327c030c3e2d9007990518594f70c3340ac56f`
 
-GitHub Actions compiles the diagnostic automatically on every push to `main`.
-
-Open the repository's **Actions** tab, select the latest successful **Build GBA Wireless Link** run, and download the `gba-wireless-link-0.2` artifact. The ZIP contains `gba_wireless_link_02.nds`.
+The ROM itself is not stored in this repository.
 
 ## References
 
-- [GBARunner2 Wi-Fi-Link release](https://github.com/Gericom/GBARunner2/releases/tag/v20200217-194452_0b8bbe3)
-- [Gericom's Mario Kart Super Circuit Wi-Fi test report](https://gbatemp.net/threads/gbarunner2.451970/page-94)
-- [BlocksDS DSWiFi local multiplayer example](https://github.com/blocksds/sdk/tree/master/examples/dswifi/local_multiplayer)
-- [BlocksDS DSWiFi documentation](https://blocksds.skylyrac.net/dswifi/)
+- [CTurt/dsgmLib NiFi transport example](https://github.com/CTurt/dsgmLib/blob/master/source/DGM_wireless.c)
+- [CTurt/dsgmDSWiFi raw NiFi implementation](https://github.com/CTurt/dsgmDSWiFi/blob/master/arm9/source/wifi_arm9.c)
+- [BlocksDS DSWiFi raw packet API](https://github.com/blocksds/dswifi/blob/master/include/dswifi9.h)
+- [GBARunner2 Wi-Fi-Link branch](https://github.com/Gericom/GBARunner2/tree/wifi_link)
+- [GBARunner2 Wi-Fi-Link setup and compatibility notes](https://wiki.gbatemp.net/wiki/GBARunner2/Link)
