@@ -29,6 +29,7 @@ typedef struct {
 static PrintConsole topScreen;
 static PrintConsole bottomScreen;
 static Wifi_AccessPoint selectedAP;
+static char localMac[13] = "unavailable";
 
 static volatile u32 hostPacketsReceived;
 static volatile u32 clientPacketsReceived;
@@ -41,6 +42,18 @@ static volatile u32 invalidPackets;
 
 static HostPacket hostPacket;
 static ClientPacket clientPacket;
+
+static void ReadLocalMac(void)
+{
+    u8 mac[6];
+    int bytes = Wifi_GetData(WIFIGETDATA_MACADDRESS, sizeof(mac), mac);
+
+    if (bytes < (int)sizeof(mac))
+        return;
+
+    snprintf(localMac, sizeof(localMac), "%02X%02X%02X%02X%02X%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
 
 static void ResetStats(void)
 {
@@ -128,7 +141,7 @@ static void HostMode(void)
 
     consoleSelect(&topScreen);
     consoleClear();
-    printf("GBA WIRELESS LINK 0.1\n");
+    printf("GBA WIRELESS LINK 0.2\n");
     printf("HOST MODE\n");
 
     consoleSelect(&bottomScreen);
@@ -212,7 +225,7 @@ static void ClientMode(void)
 
     consoleSelect(&topScreen);
     consoleClear();
-    printf("GBA WIRELESS LINK 0.1\n");
+    printf("GBA WIRELESS LINK 0.2\n");
     printf("JOIN MODE\n");
 
     consoleSelect(&bottomScreen);
@@ -336,7 +349,7 @@ int main(void)
     consoleSelect(&topScreen);
     consoleArm7Setup(&topScreen, 1024);
 
-    printf("GBA WIRELESS LINK 0.1\n");
+    printf("GBA WIRELESS LINK 0.2\n");
     printf("Initializing DS-mode Wi-Fi...\n");
 
     if (!Wifi_InitDefault(INIT_ONLY | WIFI_LOCAL_ONLY)) {
@@ -349,11 +362,16 @@ int main(void)
         }
     }
 
+    while (!Wifi_LibraryModeReady())
+        cothread_yield_irq(IRQ_VBLANK);
+    ReadLocalMac();
+
     while (1) {
         consoleSelect(&topScreen);
         consoleClear();
-        printf("GBA WIRELESS LINK 0.1\n");
-        printf("LOCAL MULTIPLAYER TEST\n\n");
+        printf("GBA WIRELESS LINK 0.2\n");
+        printf("LOCAL MULTIPLAYER TEST\n");
+        printf("WI-FI MAC: %s\n\n", localMac);
         printf("X: HOST (create room)\n");
         printf("Y: JOIN (find room)\n");
         printf("START: EXIT\n");
