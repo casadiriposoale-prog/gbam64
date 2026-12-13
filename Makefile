@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: CC0-1.0
 BLOCKSDS ?= /opt/blocksds/core
 
-NAME := gba_wireless_link_01
+NAME := gba_wireless_link_02
 GAME_TITLE := GBA Wireless Link
-GAME_SUBTITLE := Diagnostic 0.1
+GAME_SUBTITLE := MAC Finder 0.2
 
 ifeq ($(DEBUG),1)
     ARM7ELF := $(BLOCKSDS)/sys/arm7/main_core/arm7_dswifi_debug.elf
