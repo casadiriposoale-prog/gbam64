@@ -49,6 +49,8 @@ static volatile u32 rxSioPackets;
 static volatile u32 invalidPackets;
 static volatile u32 txErrors;
 static volatile u8 lastSioCommand;
+static volatile bool ackPending;
+static u8 ackDestination[6];
 static u16 ieeeSequence;
 static volatile bool isMaster;
 
@@ -114,8 +116,10 @@ static void HandleDiscoveryPacket(const GwlRawFrame *frame)
     lastPeerSeenFrame = frameCounter;
     rxDiscoveryPackets++;
 
-    if (flag == GWL_DISCOVERY_HELLO)
-        SendDiscoveryPacket(frame->addr2, GWL_DISCOVERY_ACK);
+    if (flag == GWL_DISCOVERY_HELLO) {
+        memcpy(ackDestination, frame->addr2, sizeof(ackDestination));
+        ackPending = true;
+    }
 }
 
 static void RawPacketHandler(int packetID, int packetLength)
@@ -143,6 +147,24 @@ static void RawPacketHandler(int packetID, int packetLength)
         rxSioPackets++;
         lastSioCommand = frame.addr3[0];
     }
+}
+
+static void ProcessPendingAck(void)
+{
+    u8 destination[6];
+    bool sendAck = false;
+    int oldIme = enterCriticalSection();
+
+    if (ackPending) {
+        memcpy(destination, ackDestination, sizeof(destination));
+        ackPending = false;
+        sendAck = true;
+    }
+
+    leaveCriticalSection(oldIme);
+
+    if (sendAck)
+        SendDiscoveryPacket(destination, GWL_DISCOVERY_ACK);
 }
 
 static void ResetPeer(void)
@@ -252,6 +274,7 @@ int main(void)
         swiWaitForVBlank();
         scanKeys();
         frameCounter++;
+        ProcessPendingAck();
 
         if (peerKnown &&
             frameCounter - lastPeerSeenFrame > GWL_PEER_TIMEOUT)
