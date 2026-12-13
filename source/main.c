@@ -184,13 +184,13 @@ static void ProcessReceivedPackets(void)
 
         peerLastSeenFrame = frameCounter;
 
+        if (packet.sequence > lastPeerSequence + 1)
+            lostPackets += packet.sequence - lastPeerSequence - 1;
+
+        if (packet.sequence > lastPeerSequence)
+            lastPeerSequence = packet.sequence;
+
         if (packet.packet_type == NIFI_PACKET_DATA) {
-            if (packet.sequence > lastPeerSequence + 1)
-                lostPackets += packet.sequence - lastPeerSequence - 1;
-
-            if (packet.sequence > lastPeerSequence)
-                lastPeerSequence = packet.sequence;
-
             peerButtons = packet.buttons;
             peerEchoSequence = packet.echo_sequence;
             rxPackets++;
