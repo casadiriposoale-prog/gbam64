@@ -56,12 +56,10 @@ ARM9 settings/VRAM code are left unchanged to preserve their layout. Any old
 `masterMac` / `slaveMac` values in an INI file are ignored by the patched SIO
 bridge; users do not need to add or edit them.
 
-Important protocol distinction: the standalone 0.3 diagnostic uses an IEEE 802.11
-header followed by LLC/SNAP and its own payload. The existing GBARunner2
-`wifi_link` implementation stores SIO command bytes in the third 802.11 address
-field (`addr3`). The integration patch deliberately retains the GBARunner2
-`addr3` format. A successful 0.3 diagnostic run therefore does not, by itself,
-validate this SIO integration.
+The 0.4 diagnostic now uses the same GBARunner2 `addr3` discovery frame
+(command `0x7E`, version/flags, and the `GBLK` marker). It can check automatic
+peer discovery against the patched runner. It does not emulate the GBA SIO data
+transfer state machine, so it cannot prove that a Mario Kart race works.
 
 The patch is experimental and has not been tested on the mixed New 3DS + DS Lite
 setup. It must first apply cleanly to the pinned source and then be built and
@@ -71,7 +69,7 @@ tested on hardware.
 
 The original upstream `wifi_link` build reads `masterMac` and `slaveMac` from `/_gba/gbarunner2.ini`. That is a limitation of the old upstream implementation, not a requirement of NiFi itself.
 
-This project is replacing that manual pairing step with automatic NiFi discovery. The 0.3 diagnostic tests the raw-frame discovery/peer handshake and does not ask the user to enter or copy any MAC address.
+This project is replacing that manual pairing step with automatic NiFi discovery. The 0.4 diagnostic tests the same `addr3` discovery/peer handshake and does not ask the user to enter or copy any MAC address.
 
 The old INI format is documented here only to explain the behavior of the unmodified upstream GBARunner2 build. It is not part of the intended user setup for the automatic-discovery fork.
 
@@ -86,4 +84,4 @@ The old INI format is documented here only to explain the behavior of the unmodi
 
 ## Scope of this repository
 
-The 0.2 NDS file remains a MAC-address and local-packet diagnostic. It does not contain GBARunner2, does not patch Mario Kart, and is not itself a multiplayer runner. The next development step is to validate the upstream Wi-Fi-Link runner on the mixed hardware, then decide whether a targeted Mario Kart timing/protocol patch is necessary.
+The 0.4 NDS file remains a discovery and raw-frame diagnostic. It does not contain GBARunner2, does not patch Mario Kart, and is not itself a multiplayer runner. The automatic-pairing patch is available as source, but final `.nds` packaging and mixed-hardware validation remain outstanding.
