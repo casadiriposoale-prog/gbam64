@@ -1,0 +1,37 @@
+name: Build GBA Wireless Link
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build with official BlocksDS container
+        run: |
+          docker pull skylyrac/blocksds:slim-latest
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -w /work \
+            skylyrac/blocksds:slim-latest \
+            make
+
+      - name: Verify NDS output
+        run: test -s gba_wireless_link_01.nds
+
+      - name: Upload NDS diagnostic
+        uses: actions/upload-artifact@v4
+        with:
+          name: gba-wireless-link-0.1
+          path: gba_wireless_link_01.nds
+          if-no-files-found: error
+          retention-days: 30
