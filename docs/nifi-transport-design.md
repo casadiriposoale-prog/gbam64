@@ -35,7 +35,7 @@ Its NiFi mode wraps application payloads in:
 - LLC/SNAP bytes `AA AA 03 00 00 00 08 FE`.
 - The application payload.
 
-The fork's NiFi transmit path constructs this wrapper automatically. The 0.3 diagnostic constructs the same 802.11 + LLC/SNAP framing explicitly and uses the public BlocksDS `Wifi_RawTxFrame` API, which expects the complete 802.11 frame as input.
+The fork's NiFi transmit path constructs this wrapper automatically. This LLC/SNAP format is a useful NiFi reference, but it is not the frame layout used by the existing GBARunner2 `wifi_link` SIO bridge.
 
 ### GBARunner2 Wi-Fi-Link
 
@@ -43,22 +43,27 @@ The `wifi_link` branch already emulates GBA SIO and sends compact SIO commands/d
 
 The aim is to replace this static pairing with a NiFi discovery handshake and an automatically learned peer identity. The SIO state machine and packet timing should be preserved wherever possible.
 
-## 0.3 diagnostic packet format
+## GBARunner2-compatible discovery frame (0.4)
 
-The 0.3 test broadcasts a compact binary payload after the NiFi LLC/SNAP header:
+The GBARunner2 `wifi_link` branch uses a compact 24-byte 802.11 data header
+with the six-byte SIO command stored in `addr3`. The automatic-discovery patch
+retains that format rather than switching the serial bridge to LLC/SNAP.
 
-| Field | Purpose |
+| Field in `addr3` | Purpose |
 |---|---|
-| Magic / version | Reject unrelated packets |
-| GBA game code | Scope the diagnostic to the USA Mario Kart target |
-| Packet type | HELLO or DATA |
-| Sender MAC | Internal identity, no manual entry |
-| Nonce | Distinguish a peer reboot/session |
-| Sequence | Detect packet loss |
-| Echo sequence | Observe return-path progress |
-| Buttons / frame | Simple live payload |
+| Byte 0: `0x7E` | Reserved discovery command |
+| Byte 1: version in high nibble, HELLO/ACK flag in low nibble | Protocol version and handshake type |
+| Bytes 2-5: `GBLK` | Discovery marker |
 
-Both consoles broadcast HELLO until they discover another instance, then exchange DATA packets. This first test checks discovery and packet flow; it does not yet claim serial-transfer compatibility or a working race.
+The 0.4 standalone diagnostic uses the same frame control (`0x0008`), address
+fields, and `addr3` marker. It broadcasts HELLO, replies to HELLO with a unicast
+ACK, learns the peer MAC internally, and uses lexicographic MAC ordering to
+display the same MASTER/SLAVE role as the patched runner.
+
+After discovery, the patched GBARunner2 continues to use its existing SIO
+normal/multiplayer command handling. The 0.4 diagnostic does not emulate those
+GBA serial transfers; it only verifies the discovery framing and counts any SIO
+frames received from the peer.
 
 ## Latency consideration
 
@@ -67,7 +72,7 @@ The separate jpenny1993/dsnifi project documents a higher-level room protocol wi
 ## Compatibility limits
 
 - DS Lite + New 3DS in DS compatibility mode must be tested on hardware.
-- The 0.3 app is built using BlocksDS DSWiFi raw-frame APIs, not the old CTurt fork.
-- The raw-frame wrapper is based on the CTurt NiFi frame format, but interoperability with every existing NiFi homebrew implementation is not assumed.
+- The 0.4 app is built using BlocksDS DSWiFi raw-frame APIs, not the old CTurt fork.
+- The 0.4 discovery frame is specifically matched to the GBARunner2 `wifi_link` branch; it is not assumed to interoperate with all other NiFi homebrew protocols.
 - No router or Internet is used.
-- The current milestone is discovery and packet exchange only. The next milestone is integrating the discovery result into GBARunner2's ARM7 SIO bridge.
+- The source patch now integrates automatic discovery into the GBARunner2 ARM7 SIO bridge. The remaining milestones are final `.nds` packaging and real-hardware Mario Kart testing.
