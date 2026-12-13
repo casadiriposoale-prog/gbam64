@@ -45,6 +45,27 @@ Release: https://github.com/Gericom/GBARunner2/releases/tag/v20200217-194452_0b8
 
 For the intended setup, start with the 3DS build on the New 3DS through TWiLight Menu++ on SD, and the DS ARM9-DLDI build on the DS Lite R4. If the R4 cannot launch the ARM9-DLDI build, try the ARM7-DLDI DS build. The mixed 3DS/DS configuration is not yet confirmed.
 
+## Automatic NiFi pairing patch
+
+The experimental patch in `patches/GBARunner2-wifi-link/0001-nifi-auto-discovery.patch`
+targets the exact upstream `wifi_link` base commit
+`0b8bbe3a331cee8a23cd292b0716ed7f997fce29`. It broadcasts a discovery frame,
+learns the peer MAC internally, and deterministically assigns master/slave roles.
+No user-entered MAC addresses are required. The shared SIO work structure keeps
+its legacy MAC fields only to preserve the ARM7/ARM9 memory layout; the settings
+parser no longer reads or writes those fields.
+
+Important protocol distinction: the standalone 0.3 diagnostic uses an IEEE 802.11
+header followed by LLC/SNAP and its own payload. The existing GBARunner2
+`wifi_link` implementation stores SIO command bytes in the third 802.11 address
+field (`addr3`). The integration patch deliberately retains the GBARunner2
+`addr3` format. A successful 0.3 diagnostic run therefore does not, by itself,
+validate this SIO integration.
+
+The patch is experimental and has not been tested on the mixed New 3DS + DS Lite
+setup. It must first apply cleanly to the pinned source and then be built and
+tested on hardware.
+
 ## Pairing configuration: upstream legacy behavior
 
 The original upstream `wifi_link` build reads `masterMac` and `slaveMac` from `/_gba/gbarunner2.ini`. That is a limitation of the old upstream implementation, not a requirement of NiFi itself.
