@@ -32,6 +32,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gba-wireless-link-0.2
-          path: gba_wireless_link_01.nds
+          path: gba_wireless_link_02.nds
           if-no-files-found: error
           retention-days: 30
