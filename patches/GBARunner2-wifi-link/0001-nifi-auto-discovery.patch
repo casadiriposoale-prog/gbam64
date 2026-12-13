@@ -166,7 +166,7 @@ diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
 +        int hdrLen = rxRamRead(base + 8);
 +        int len = ((hdrLen + 3) & ~3) + 12;
 +
-+        if (hdrLen >= sizeof(wifi_pkt_ieee_header_t))
++        if (hdrLen >= (int)sizeof(wifi_pkt_ieee_header_t))
 +        {
 +            wifi_macaddr_t source;
 +            source.address16[0] = rxRamRead(base + 12 + 4 + 6 + 0);
