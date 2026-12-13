@@ -2,7 +2,7 @@ name: Build GBA Wireless Link
 
 on:
   push:
-    branches: [main]
+    branches: [main, nifi-auto-pairing]
   pull_request:
   workflow_dispatch:
 
@@ -35,3 +35,23 @@ jobs:
           path: gba_wireless_link_03.nds
           if-no-files-found: error
           retention-days: 30
+
+  patch-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout patch repository
+        uses: actions/checkout@v4
+
+      - name: Fetch pinned GBARunner2 source
+        run: |
+          git clone --no-checkout https://github.com/Gericom/GBARunner2.git /tmp/GBARunner2
+          git -C /tmp/GBARunner2 fetch --depth=1 origin 0b8bbe3a331cee8a23cd292b0716ed7f997fce29
+          git -C /tmp/GBARunner2 checkout --detach FETCH_HEAD
+
+      - name: Check and apply patch
+        run: |
+          git -C /tmp/GBARunner2 apply --check "$GITHUB_WORKSPACE/patches/GBARunner2-wifi-link/0001-nifi-auto-discovery.patch"
+          git -C /tmp/GBARunner2 apply "$GITHUB_WORKSPACE/patches/GBARunner2-wifi-link/0001-nifi-auto-discovery.patch"
+
+      - name: Check patch whitespace
+        run: git -C /tmp/GBARunner2 diff --check
