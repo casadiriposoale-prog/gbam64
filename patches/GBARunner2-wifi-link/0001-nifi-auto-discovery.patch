@@ -359,12 +359,10 @@ diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
 diff --git a/arm7/source/sio/sio.h b/arm7/source/sio/sio.h
 --- a/arm7/source/sio/sio.h
 +++ b/arm7/source/sio/sio.h
-@@ -30,4 +30,5 @@
- void sio_writeReg16(u16 addr, u16 val);
+@@ -31,2 +31,3 @@
  void sio_init(bool isConnected);
  void sio_setIsConnected(bool isConnected);
 +void sio_update();
- void sio_sendSimplePacket(wifi_macaddr_t* dst, u8 cmd, u8 arg0, u16 arg1, u16 arg2);
 
 diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
 --- a/arm7/source/main.cpp
