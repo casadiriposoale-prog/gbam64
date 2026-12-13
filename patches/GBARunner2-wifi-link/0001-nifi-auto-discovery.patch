@@ -154,6 +154,9 @@ diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
  void sio_updateMode(u16 cnt, u16 rcnt)
  {
      int mode;
+diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
+--- a/arm7/source/sio/sio.cpp
++++ b/arm7/source/sio/sio.cpp
 @@ -112,95 +258,130 @@
  static void rxDoneCallback(void* arg)
  {
@@ -356,18 +359,23 @@ diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
  
  void sio_sendSimplePacket(wifi_macaddr_t* dst, u8 cmd, u8 arg0, u16 arg1, u16 arg2)
 
-diff --git a/arm7/source/sio/sio.h b/arm7/source/sio/sio.h
---- a/arm7/source/sio/sio.h
-+++ b/arm7/source/sio/sio.h
-@@ -31,2 +31,3 @@
- void sio_init(bool isConnected);
- void sio_setIsConnected(bool isConnected);
-+void sio_update();
-
 diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
 --- a/arm7/source/main.cpp
 +++ b/arm7/source/main.cpp
-@@ -166,7 +166,9 @@
+@@ -12,6 +12,9 @@
+ #include "sio/sio.h"
+ #include "rtc.h"
+ 
++// Periodic Wi-Fi peer discovery while the ARM7 waits for IPC commands.
++void sio_update();
++
+ static bool sPrevTouchDown = false;
+ 
+ extern "C" void __libnds_exit()
+diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
+--- a/arm7/source/main.cpp
++++ b/arm7/source/main.cpp
+@@ -166,7 +169,9 @@
  	//int frameOffset = 0;
  	while (1)
  	{
@@ -406,6 +414,9 @@ diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
  static const char* sInputSectionName = "input";
  settings_input gInputSettings;
  static const char* sInputSettingAButtonName = "buttonA";
+diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
+--- a/arm9/source/settings.vram.cpp
++++ b/arm9/source/settings.vram.cpp
 @@ -91,29 +87,6 @@
      return def;
  }
@@ -436,6 +447,9 @@ diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
  static u32 parseUInt(const char* str)
  {
      u32 result = 0;
+diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
+--- a/arm9/source/settings.vram.cpp
++++ b/arm9/source/settings.vram.cpp
 @@ -146,13 +119,6 @@
          else if(!strcmp(key, sEmuSettingSkipIntroName))
              gEmuSettingSkipIntro = parseBoolean(value, false);
@@ -450,6 +464,9 @@ diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
      else if(!strcmp(section, sInputSectionName))
      {
          if(!strcmp(key, sInputSettingAButtonName))
+diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
+--- a/arm9/source/settings.vram.cpp
++++ b/arm9/source/settings.vram.cpp
 @@ -194,10 +160,6 @@
      writer.WriteBooleanProperty(sEmuSettingGbaColorsName, gEmuSettingGbaColors);
      writer.WriteBooleanProperty(sEmuSettingSkipIntroName, gEmuSettingSkipIntro);
