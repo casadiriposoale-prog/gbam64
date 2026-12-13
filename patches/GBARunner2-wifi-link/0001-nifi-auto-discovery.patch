@@ -487,3 +487,16 @@ diff --git a/arm9/source/settings.vram.cpp b/arm9/source/settings.vram.cpp
      writer.WriteIntegerProperty(sInputSettingAButtonName, gInputSettings.buttonA);
      writer.WriteIntegerProperty(sInputSettingBButtonName, gInputSettings.buttonB);
 
+diff --git a/arm7/source/rtc.cpp b/arm7/source/rtc.cpp
+--- a/arm7/source/rtc.cpp
++++ b/arm7/source/rtc.cpp
+@@ -1,5 +1,9 @@
+ #include <nds.h>
+ #include "swi.h"
+ #include "rtc.h"
+ 
++#ifndef RTC_CR8
++#define RTC_CR8 (*(vu8*)0x04000138)
++#endif
++
+ // Delay (in swiDelay units) for each bit transfer
