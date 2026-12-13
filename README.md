@@ -2,9 +2,9 @@
 
 Experimental local wireless transport and GBA Link Cable research for Nintendo DS-family consoles, with Mario Kart: Super Circuit as the first target.
 
-## Current milestone: 0.3 NiFi direct discovery diagnostic
+## Current milestone: 0.4 GBARunner2 SIO-compatible discovery diagnostic
 
-The 0.3 program uses the DS NiFi raw-frame approach:
+The 0.4 program uses the exact raw 802.11 frame layout used by the GBARunner2 `wifi_link` SIO bridge:
 
 - Raw IEEE 802.11 data frames in promiscuous mode.
 - Fixed local channel 10.
@@ -23,7 +23,7 @@ The MAC address is used internally to distinguish the peer from our own frames. 
 
 ## Test
 
-1. Copy the same `gba_wireless_link_03.nds` to both consoles.
+1. Copy the same `gba_wireless_link_04.nds` to both consoles.
 2. Launch it on both consoles.
 3. Keep the consoles nearby.
 4. Both should automatically discover each other.
