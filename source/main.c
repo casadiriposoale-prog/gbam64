@@ -169,10 +169,13 @@ static void ProcessPendingAck(void)
 
 static void ResetPeer(void)
 {
+    int oldIme = enterCriticalSection();
     peerKnown = false;
+    ackPending = false;
     memset(peerMac, 0, sizeof(peerMac));
     lastPeerSeenFrame = frameCounter;
     isMaster = false;
+    leaveCriticalSection(oldIme);
 }
 
 static void ResetCounters(void)
