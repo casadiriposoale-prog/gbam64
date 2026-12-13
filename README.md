@@ -38,6 +38,14 @@ The original GBARunner2 `wifi_link` branch already forwards GBA SIO traffic thro
 
 The low-level raw-frame approach is preferred for GBA SIO traffic. High-level lobby protocols with timer-driven acknowledgement/retry queues are useful for ordinary game state, but may add unnecessary latency to emulated serial transfers.
 
+## GBARunner2 automatic NiFi pairing patch
+
+An experimental patch for the upstream `wifi_link` branch is available in
+[`patches/GBARunner2-wifi-link`](patches/GBARunner2-wifi-link/README.md).
+It removes manual MAC-address setup and discovers the peer automatically.
+The patch is not yet hardware-validated; see its README for the exact upstream
+base revision, apply instructions, and compatibility limits.
+
 ## Mario Kart Super Circuit: next integration milestone
 
 After the mixed DS Lite + New 3DS transport test passes, the next task is to port automatic peer discovery into the GBARunner2 SIO bridge, replace static MAC configuration, and preserve the GBA multiplayer transfer timing/state machine.
