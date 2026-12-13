@@ -78,6 +78,9 @@ jobs:
             devkitpro/devkitarm:latest \
             bash -lc '
               set -e
+              git config --global --add safe.directory /work/GBARunner2
+              objcopy_path="$(command -v arm-none-eabi-objcopy)"
+              ln -sf "$objcopy_path" "$(dirname "$objcopy_path")/arm-none-eabi-objcopy.exe"
               mkdir -p build
               make clean
               make
