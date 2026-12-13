@@ -26,12 +26,12 @@ jobs:
             make
 
       - name: Verify NDS output
-        run: test -s gba_wireless_link_02.nds
+        run: test -s gba_wireless_link_03.nds
 
-      - name: Upload NDS MAC finder
+      - name: Upload NiFi discovery diagnostic
         uses: actions/upload-artifact@v4
         with:
-          name: gba-wireless-link-0.2
-          path: gba_wireless_link_02.nds
+          name: gba-wireless-link-0.3-nifi
+          path: gba_wireless_link_03.nds
           if-no-files-found: error
           retention-days: 30
