@@ -47,9 +47,10 @@ checks that the patch applies cleanly to the pinned upstream commit.
 
 This patch intentionally keeps the existing GBARunner2 Wi-Fi-Link frame layout:
 the SIO command is stored in the third 802.11 address field (`addr3`). Discovery
-uses a reserved command byte plus a protocol version and `GBLK` marker. It does
-**not** use the separate LLC/SNAP payload format from the standalone 0.3
-diagnostic app.
+uses a reserved command byte plus a protocol version and `GBLK` marker. The
+standalone 0.4 diagnostic now uses the same `addr3` discovery frame, so it can
+check peer discovery against a patched runner. It does not emulate GBA SIO
+register transfers or replace the GBARunner2 game runner.
 
 ## Important limits
 
@@ -58,19 +59,30 @@ diagnostic app.
 - It has not been tested on the New 3DS + DS Lite hardware combination.
 - The deterministic MAC ordering is a transport-level role assignment; actual
   Mario Kart multiplayer must still be tested in-game.
-- The standalone 0.3 diagnostic currently exercises a different raw-frame layout,
-  so its PEER FOUND result alone does not prove that this GBARunner2 patch works.
+- The 0.4 diagnostic tests the shared discovery frame, but does not exercise the
+  GBA SIO data-transfer state machine or prove that a Mario Kart race works.
 - No changes are made to upstream `Gericom/GBARunner2`; this patch is stored in
   the `gbam64` project because the connected GitHub account has read-only access
   to the upstream repository.
 
+## Build status
+
+- CI confirms that the patch applies cleanly to the pinned upstream commit.
+- The patched ARM7 and ARM9 ELF files compile and link with the current devkitPro
+  toolchain.
+- The final `.nds` packaging step currently stops at an `ndstool` PHDR 3
+  physical-address check. The same check was reproduced on unmodified upstream
+  GBARunner2 with only the small RTC compatibility shim applied, so this is a
+  pre-existing toolchain/source packaging mismatch, not evidence of a NiFi
+  compile failure. No patched GBARunner2 `.nds` binary has been produced yet.
+
 ## Test sequence
 
-1. Apply the patch to the pinned source revision.
-2. Build both DS-family runner variants from the patched source.
-3. Put the matching build on the DS Lite R4 and New 3DS SD card.
-4. Launch the same GBA ROM on both consoles and enable Wi-Fi-Link from the
-   in-game GBARunner2 menu.
-5. Enter Mario Kart: Super Circuit's Link multiplayer mode on both consoles.
-6. Verify peer discovery, stable SIO exchanges, and a complete race before
-   calling the mixed-hardware setup working.
+1. Use the 0.4 SIO-compatible diagnostic on one console and a patched GBARunner2
+   build on the other to verify automatic peer discovery.
+2. Once the final runner packaging issue is resolved, put the DS build on the
+   DS Lite R4 and the 3DS build on the New 3DS SD card.
+3. Launch the same GBA ROM on both consoles and enter Mario Kart: Super Circuit's
+   Link multiplayer mode.
+4. Verify stable SIO exchanges and a complete race before calling the mixed
+   hardware setup working.
