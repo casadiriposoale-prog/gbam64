@@ -362,11 +362,18 @@ diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
 diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
 --- a/arm7/source/main.cpp
 +++ b/arm7/source/main.cpp
-@@ -12,6 +12,10 @@
+@@ -12,6 +12,18 @@
  #include "sio/sio.h"
  #include "rtc.h"
-+#include <nds/arm7/clock.h>
  
++// RTC command constants formerly supplied by older libnds clock.h headers.
++#ifndef READ_TIME_AND_DATE
++#define READ_TIME_AND_DATE 0x65
++#endif
++#ifndef READ_STATUS_REG1
++#define READ_STATUS_REG1 0x61
++#endif
++
 +// Periodic Wi-Fi peer discovery while the ARM7 waits for IPC commands.
 +void sio_update();
 +
