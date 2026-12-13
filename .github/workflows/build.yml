@@ -26,13 +26,13 @@ jobs:
             make
 
       - name: Verify NDS output
-        run: test -s gba_wireless_link_03.nds
+        run: test -s gba_wireless_link_04.nds
 
-      - name: Upload NiFi discovery diagnostic
+      - name: Upload SIO-compatible NiFi diagnostic
         uses: actions/upload-artifact@v4
         with:
-          name: gba-wireless-link-0.3-nifi
-          path: gba_wireless_link_03.nds
+          name: gba-wireless-link-0.4-sio-nifi
+          path: gba_wireless_link_04.nds
           if-no-files-found: error
           retention-days: 30
 
