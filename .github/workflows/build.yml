@@ -105,11 +105,15 @@ jobs:
   baseline-check:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch unmodified GBARunner2
+      - name: Checkout patch repository
+        uses: actions/checkout@v4
+
+      - name: Fetch unmodified GBARunner2 and apply only toolchain compatibility
         run: |
           git clone --no-checkout https://github.com/Gericom/GBARunner2.git "$GITHUB_WORKSPACE/GBARunner2-baseline"
           git -C "$GITHUB_WORKSPACE/GBARunner2-baseline" fetch --depth=1 origin 0b8bbe3a331cee8a23cd292b0716ed7f997fce29
           git -C "$GITHUB_WORKSPACE/GBARunner2-baseline" checkout --detach FETCH_HEAD
+          git -C "$GITHUB_WORKSPACE/GBARunner2-baseline" apply "$GITHUB_WORKSPACE/patches/GBARunner2-wifi-link/0000-devkitpro-compat.patch"
 
       - name: Compare unmodified build with current Linux toolchain
         run: |
