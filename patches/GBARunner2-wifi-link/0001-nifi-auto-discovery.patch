@@ -362,7 +362,7 @@ diff --git a/arm7/source/sio/sio.cpp b/arm7/source/sio/sio.cpp
 diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
 --- a/arm7/source/main.cpp
 +++ b/arm7/source/main.cpp
-@@ -12,6 +12,9 @@
+@@ -12,6 +12,10 @@
  #include "sio/sio.h"
  #include "rtc.h"
 +#include <nds/arm7/clock.h>
