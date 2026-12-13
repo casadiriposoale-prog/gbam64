@@ -1,0 +1,469 @@
+From: GBARunner2 Wi-Fi-Link auto NiFi discovery
+Base: Gericom/GBARunner2 wifi_link branch
+
+This patch replaces static masterMac/slaveMac pairing with automatic
+broadcast discovery and deterministic MAC-based master/slave assignment.
+It retains the existing compact SIO packet layout (command in addr3),
+so it does not switch the serial bridge to the separate LLC/SNAP format.
+
+--- a/arm7/source/sio/sio.cpp
++++ b/arm7/source/sio/sio.cpp
+@@ -10,6 +10,152 @@
+ 
+ sio_arm7_work_t gSioWork;
+ 
++#define SIO_CMD_DISCOVERY             0x7E
++#define SIO_DISCOVERY_VERSION         1
++#define SIO_DISCOVERY_HELLO           1
++#define SIO_DISCOVERY_ACK             2
++#define SIO_DISCOVERY_MAGIC0          0x4247
++#define SIO_DISCOVERY_MAGIC1          0x4B4C
++#define SIO_DISCOVERY_INTERVAL_US     250000ULL
++#define SIO_LINK_KEEPALIVE_US         1000000ULL
++#define SIO_LINK_TIMEOUT_US           3000000ULL
++
++static bool sDiscoveryActive;
++static bool sPeerKnown;
++static bool sHelloSent;
++static wifi_macaddr_t sLocalMac;
++static wifi_macaddr_t sPeerMac;
++static u64 sLastHelloTx;
++static u64 sLastPeerRx;
++
++static u64 sio_getWifiTimeUs()
++{
++    u64 time = (u64)REG_WIFI_TSF_3 << 48;
++    time |= (u64)REG_WIFI_TSF_2 << 32;
++    time |= (u64)REG_WIFI_TSF_1 << 16;
++    time |= (u64)REG_WIFI_TSF_0;
++    return time;
++}
++
++static bool sio_isPeerMac(const wifi_macaddr_t* mac)
++{
++    return sPeerKnown && memcmp(mac->address, sPeerMac.address, 6) == 0;
++}
++
++static void sio_sendDiscoveryPacket(const wifi_macaddr_t* dst, u8 flags)
++{
++    if (!sDiscoveryActive)
++        return;
++
++    struct { wifi_pkt_tx_t packet; u32 checksum; } packet = {};
++    packet.packet.hwHeader.serviceRate = 0x14;
++    packet.packet.hwHeader.mpdu = sizeof(wifi_pkt_ieee_header_t) + 4;
++    packet.packet.ieeeHeader.frameCtrl.type = 2;
++    packet.packet.ieeeHeader.addr1 = *dst;
++    packet.packet.ieeeHeader.addr2 = sLocalMac;
++    packet.packet.ieeeHeader.addr3.address[0] = SIO_CMD_DISCOVERY;
++    packet.packet.ieeeHeader.addr3.address[1] =
++        (SIO_DISCOVERY_VERSION << 4) | (flags & 0x0F);
++    packet.packet.ieeeHeader.addr3.address[2] = 'G';
++    packet.packet.ieeeHeader.addr3.address[3] = 'B';
++    packet.packet.ieeeHeader.addr3.address[4] = 'L';
++    packet.packet.ieeeHeader.addr3.address[5] = 'K';
++
++    while (REG_WIFI_TXREQ_BUSY & WIFI_TXQ_TXQ2);
++    dmaCopyWords(3, &packet, (void*)&WIFI_RAM->txBuf[0], sizeof(packet));
++    wifi_setRetryLimit(7);
++    REG_WIFI_TXQ2_ADR = 0x8000 | (WIFI_RAM_TX_BUF_OFFSET >> 1);
++    REG_WIFI_QUEUE_OPEN = WIFI_TXQ_TXQ_ALL;
++}
++
++static void sio_sendCurrentMode()
++{
++    if (!gSioWork.isConnected)
++        return;
++
++    u8 localMode = gSioWork.multiModes[gSioWork.id];
++    wifi_macaddr_t* peer = &gSioWork.multiMacs[
++        gSioWork.id == SIO_ID_MASTER ? 1 : 0
++    ];
++    sio_sendSimplePacket(peer, SIO_CMD_MODE_CHANGE,
++                         (gSioWork.id << 6) | localMode, 0, 0);
++}
++
++static bool sio_pairWithPeer(const wifi_macaddr_t* peer)
++{
++    if (memcmp(peer->address, sLocalMac.address, 6) == 0)
++        return false;
++
++    if (sPeerKnown)
++        return sio_isPeerMac(peer);
++
++    u8 localMode = gSioWork.multiModes[gSioWork.id & 3];
++
++    sPeerMac = *peer;
++    sPeerKnown = true;
++    gSioWork.id = memcmp(sLocalMac.address, peer->address, 6) < 0
++        ? SIO_ID_MASTER : SIO_ID_SLAVE_0;
++
++    memset(gSioWork.multiModes, SIO_MODE_GPIO, sizeof(gSioWork.multiModes));
++    gSioWork.multiModes[gSioWork.id] = localMode;
++
++    if (gSioWork.id == SIO_ID_MASTER)
++    {
++        gSioWork.multiMacs[0] = sLocalMac;
++        gSioWork.multiMacs[1] = sPeerMac;
++    }
++    else
++    {
++        gSioWork.multiMacs[0] = sPeerMac;
++        gSioWork.multiMacs[1] = sLocalMac;
++    }
++
++    gSioWork.isConnected = true;
++    sLastPeerRx = sio_getWifiTimeUs();
++    sio_sendCurrentMode();
++    return true;
++}
++
++static void sio_handleDiscoveryPacket(const wifi_macaddr_t* source, u8 versionFlags)
++{
++    u8 version = versionFlags >> 4;
++    u8 flags = versionFlags & 0x0F;
++
++    if (!sDiscoveryActive || version != SIO_DISCOVERY_VERSION)
++        return;
++    if (flags != SIO_DISCOVERY_HELLO && flags != SIO_DISCOVERY_ACK)
++        return;
++    if (!sio_pairWithPeer(source))
++        return;
++
++    sLastPeerRx = sio_getWifiTimeUs();
++
++    if (flags == SIO_DISCOVERY_HELLO)
++    {
++        sio_sendDiscoveryPacket(source, SIO_DISCOVERY_ACK);
++        // Re-send the current SIO mode after pairing; the first notification
++        // may have arrived before the other console completed discovery.
++        sio_sendCurrentMode();
++    }
++}
++
++static void sio_dropPeer()
++{
++    u8 localMode = gSioWork.multiModes[gSioWork.id & 3];
++
++    gSioWork.isConnected = false;
++    sPeerKnown = false;
++    memset(&sPeerMac, 0, sizeof(sPeerMac));
++    memset(gSioWork.multiMacs, 0, sizeof(gSioWork.multiMacs));
++    memset(gSioWork.multiModes, SIO_MODE_GPIO, sizeof(gSioWork.multiModes));
++    gSioWork.id = SIO_ID_MASTER;
++    gSioWork.multiModes[SIO_ID_MASTER] = localMode;
++    sLastPeerRx = 0;
++    sHelloSent = false;
++    sLastHelloTx = 0;
++}
++
++
+ void sio_updateMode(u16 cnt, u16 rcnt)
+ {
+     int mode;
+@@ -112,95 +258,130 @@
+ static void rxDoneCallback(void* arg)
+ {
+     while(REG_WIFI_RXBUF_CUR != REG_WIFI_RXBUF_BNR)
++    {
++        int base = REG_WIFI_RXBUF_BNR << 1;
++        int hdrLen = rxRamRead(base + 8);
++        int len = ((hdrLen + 3) & ~3) + 12;
++
++        if (hdrLen >= sizeof(wifi_pkt_ieee_header_t))
++        {
++            wifi_macaddr_t source;
++            source.address16[0] = rxRamRead(base + 12 + 4 + 6 + 0);
++            source.address16[1] = rxRamRead(base + 12 + 4 + 6 + 2);
++            source.address16[2] = rxRamRead(base + 12 + 4 + 6 + 4);
+-	{
+-		int base = REG_WIFI_RXBUF_BNR << 1;
+-		int hdrLen = rxRamRead(base + 8);
+-		int len = ((hdrLen + 3) & ~3) + 12;
+ 
+-		if((gSioWork.id == SIO_ID_MASTER && rxRamRead(base + 12 + 4 + 6 + 0) == gSioWork.multiMacs[1].address16[0] && 
+-											rxRamRead(base + 12 + 4 + 6 + 2) == gSioWork.multiMacs[1].address16[1] &&
+-											rxRamRead(base + 12 + 4 + 6 + 4) == gSioWork.multiMacs[1].address16[2]) ||
+-			(gSioWork.id == SIO_ID_SLAVE_0 && rxRamRead(base + 12 + 4 + 6 + 0) == gSioWork.multiMacs[0].address16[0] &&
+-											  rxRamRead(base + 12 + 4 + 6 + 2) == gSioWork.multiMacs[0].address16[1] &&
+-											  rxRamRead(base + 12 + 4 + 6 + 4) == gSioWork.multiMacs[0].address16[2]))
+-		{
+             u16 a = rxRamRead(base + 12 + 16);
+             u8 cmd = a & 0xFF;
+             u8 arg0 = (a >> 8) & 0xFF;
+             u16 arg1 = rxRamRead(base + 12 + 18);
+             u16 arg2 = rxRamRead(base + 12 + 20);
++
++            if (cmd == SIO_CMD_DISCOVERY &&
++                arg1 == SIO_DISCOVERY_MAGIC0 &&
++                arg2 == SIO_DISCOVERY_MAGIC1)
++            {
++                sio_handleDiscoveryPacket(&source, arg0);
++            }
++            else if (gSioWork.isConnected && sio_isPeerMac(&source))
+-            if(cmd == SIO_CMD_MODE_CHANGE)
+-                gSioWork.multiModes[(arg0 >> 6) & 3] = arg0 & 7;
+-            switch(gSioWork.multiModes[gSioWork.id])
+             {
++                sLastPeerRx = sio_getWifiTimeUs();
++
++                if (cmd == SIO_CMD_MODE_CHANGE)
++                    gSioWork.multiModes[(arg0 >> 6) & 3] = arg0 & 7;
++
++                switch(gSioWork.multiModes[gSioWork.id])
++                {
++                    case SIO_MODE_GPIO:
++                    case SIO_MODE_JOY:
++                    case SIO_MODE_UART:
++                        break;
++                    case SIO_MODE_NORMAL:
++                        sio_normalOnCmdRecv(cmd, arg0, arg1, arg2);
++                        break;
++                    case SIO_MODE_MULTI:
++                        sio_multiOnCmdRecv(cmd, arg0, arg1, arg2);
++                        break;
++                }
++            }
++        }
++
++        REG_WIFI_RXBUF_BNR = wrapRxPtr(base + len) >> 1;
++    }
+-                case SIO_MODE_GPIO:
+-                case SIO_MODE_JOY:
+-                case SIO_MODE_UART:
+-                    break;
+-                case SIO_MODE_NORMAL:
+-                    sio_normalOnCmdRecv(cmd, arg0, arg1, arg2);
+-                    break;
+-                case SIO_MODE_MULTI:
+-                    sio_multiOnCmdRecv(cmd, arg0, arg1, arg2);
+-                    break;
+-            }			
+-		}
+-		REG_WIFI_RXBUF_BNR = wrapRxPtr(base + len) >> 1;
+-	}
+ }
+ 
++void sio_init(bool enableDiscovery)
+-void sio_init(bool isConnected)
+ {
+     memset(&gSioWork, 0, sizeof(gSioWork));
++    sio_setIsConnected(false);
++    if (!enableDiscovery)
+-    sio_setIsConnected(isConnected);
+-    if(!gSioWork.isConnected)
+         return;
++
++    sLocalMac = WIFI_RAM->firmData.wifiData.macAddress;
++    sPeerKnown = false;
++    sDiscoveryActive = true;
++    sHelloSent = false;
++    sLastHelloTx = 0;
++    sLastPeerRx = 0;
++
++    // A provisional local ID is used until the peer is discovered. The final
++    // master/slave roles are selected deterministically from the two MACs.
++    gSioWork.id = SIO_ID_MASTER;
++    gSioWork.multiModes[SIO_ID_MASTER] = SIO_MODE_GPIO;
+-	if (WIFI_RAM->firmData.wifiData.macAddress.address[0] == vram_cd->sioWork.slaveMac[0] &&
+-		WIFI_RAM->firmData.wifiData.macAddress.address[1] == vram_cd->sioWork.slaveMac[1] &&
+-		WIFI_RAM->firmData.wifiData.macAddress.address[2] == vram_cd->sioWork.slaveMac[2] &&
+-		WIFI_RAM->firmData.wifiData.macAddress.address[3] == vram_cd->sioWork.slaveMac[3] &&
+-		WIFI_RAM->firmData.wifiData.macAddress.address[4] == vram_cd->sioWork.slaveMac[4] &&
+-		WIFI_RAM->firmData.wifiData.macAddress.address[5] == vram_cd->sioWork.slaveMac[5])
+-	{
+-		gSioWork.id = SIO_ID_SLAVE_0;
+-		gSioWork.multiMacs[0].address[0] = vram_cd->sioWork.masterMac[0];
+-		gSioWork.multiMacs[0].address[1] = vram_cd->sioWork.masterMac[1];
+-		gSioWork.multiMacs[0].address[2] = vram_cd->sioWork.masterMac[2];
+-		gSioWork.multiMacs[0].address[3] = vram_cd->sioWork.masterMac[3];
+-		gSioWork.multiMacs[0].address[4] = vram_cd->sioWork.masterMac[4];
+-		gSioWork.multiMacs[0].address[5] = vram_cd->sioWork.masterMac[5];
+-		gSioWork.multiMacs[1] = WIFI_RAM->firmData.wifiData.macAddress;
+ 
++    REG_WIFI_BSSID.address16[0] = 0;
++    REG_WIFI_BSSID.address16[1] = 0;
++    REG_WIFI_BSSID.address16[2] = 0;
+-		REG_WIFI_BSSID.address16[0] = 0;
+-		REG_WIFI_BSSID.address16[1] = 0;
+-		REG_WIFI_BSSID.address16[2] = 0;
+-	}
+-	else
+-	{
+-		gSioWork.id = SIO_ID_MASTER;
+-		gSioWork.multiMacs[0] = WIFI_RAM->firmData.wifiData.macAddress;
+-		gSioWork.multiMacs[1].address[0] = vram_cd->sioWork.slaveMac[0];
+-		gSioWork.multiMacs[1].address[1] = vram_cd->sioWork.slaveMac[1];
+-		gSioWork.multiMacs[1].address[2] = vram_cd->sioWork.slaveMac[2];
+-		gSioWork.multiMacs[1].address[3] = vram_cd->sioWork.slaveMac[3];
+-		gSioWork.multiMacs[1].address[4] = vram_cd->sioWork.slaveMac[4];
+-		gSioWork.multiMacs[1].address[5] = vram_cd->sioWork.slaveMac[5];
+ 
++    wifi_setRxDoneCallback(rxDoneCallback, NULL);
++    REG_WIFI_BUFFERING_SELECT = 0x0FFF;
++    REG_WIFI_DS_MASK = 8;
+-		REG_WIFI_BSSID.address16[0] = 0;
+-		REG_WIFI_BSSID.address16[1] = 0;
+-		REG_WIFI_BSSID.address16[2] = 0;
+-	}
+-	wifi_setRxDoneCallback(rxDoneCallback, NULL);
+-    REG_WIFI_BUFFERING_SELECT = 0x0FFF;//0x381;
+-	REG_WIFI_DS_MASK = 8;
+ }
+ 
+ void sio_setIsConnected(bool isConnected)
+ {
+     gSioWork.isConnected = isConnected;
++    if (!isConnected)
++    {
++        sDiscoveryActive = false;
++        sPeerKnown = false;
++        sHelloSent = false;
++        sLastHelloTx = 0;
++        sLastPeerRx = 0;
++        memset(&sPeerMac, 0, sizeof(sPeerMac));
++        memset(gSioWork.multiMacs, 0, sizeof(gSioWork.multiMacs));
++        gSioWork.id = SIO_ID_MASTER;
++        gSioWork.multiModes[0] = SIO_MODE_GPIO;
++        gSioWork.multiModes[1] = SIO_MODE_GPIO;
++        gSioWork.multiModes[2] = SIO_MODE_GPIO;
++        gSioWork.multiModes[3] = SIO_MODE_GPIO;
++        wifi_setRxDoneCallback(NULL, NULL);
++    }
++}
++
++void sio_update()
++{
++    if (!sDiscoveryActive)
++        return;
++
++    u64 now = sio_getWifiTimeUs();
++
++    if (gSioWork.isConnected && sPeerKnown &&
++        now - sLastPeerRx > SIO_LINK_TIMEOUT_US)
++    {
++        sio_dropPeer();
++    }
++
++    u64 interval = gSioWork.isConnected
++        ? SIO_LINK_KEEPALIVE_US : SIO_DISCOVERY_INTERVAL_US;
++
++    if (!sHelloSent || now - sLastHelloTx >= interval)
++    {
++        wifi_macaddr_t broadcast;
++        memset(&broadcast, 0xFF, sizeof(broadcast));
++        sio_sendDiscoveryPacket(&broadcast, SIO_DISCOVERY_HELLO);
++        sLastHelloTx = now;
++        sHelloSent = true;
++    }
+-    gSioWork.multiModes[1] = SIO_MODE_GPIO;
+-    gSioWork.multiModes[2] = SIO_MODE_GPIO;
+-    gSioWork.multiModes[3] = SIO_MODE_GPIO;
+ }
+ 
+ void sio_sendSimplePacket(wifi_macaddr_t* dst, u8 cmd, u8 arg0, u16 arg1, u16 arg2)
+
+--- a/arm7/source/sio/sio.h
++++ b/arm7/source/sio/sio.h
+@@ -30,4 +30,5 @@
+ void sio_writeReg16(u16 addr, u16 val);
+ void sio_init(bool isConnected);
+ void sio_setIsConnected(bool isConnected);
++void sio_update();
+ void sio_sendSimplePacket(wifi_macaddr_t* dst, u8 cmd, u8 arg0, u16 arg1, u16 arg2);
+
+--- a/arm7/source/main.cpp
++++ b/arm7/source/main.cpp
+@@ -166,7 +166,9 @@
+ 	//int frameOffset = 0;
+ 	while (1)
+ 	{
++		while (REG_FIFO_CNT & FIFO_CNT_EMPTY)
++			sio_update();
++		sio_update();
+-		while (REG_FIFO_CNT & FIFO_CNT_EMPTY);
+ 		// {
+ 		// 	if (!(REG_KEYXY & 1))
+ 		// 		gba_sound_resync();
+
+--- a/arm7/source/wifi/wifi.cpp
++++ b/arm7/source/wifi/wifi.cpp
+@@ -377,7 +377,7 @@
+ 	wifi_setActiveZoneTime(0xFFFF);
+ 	wifi_setShortPreamble(true);
+ 
++	wifi_setChannel(10); // Fixed DS NiFi channel for automatic peer discovery.
+-	wifi_setChannel(14);//13);
+ 
+ 	wifi_setReceiveMode(WIFI_BB_CCA_MODE_CS, 0x1F);
+ 	//wifi_shutdown();
+
+--- a/arm9/source/settings.vram.cpp
++++ b/arm9/source/settings.vram.cpp
+@@ -36,10 +36,6 @@
+ static const char* sEmuSettingSkipIntroName = "skipIntro";
+ u32 gEmuSettingSkipIntro;
+ 
+-static const char* sLinkSectionName = "link";
+-static const char* sLinkSettingMasterMac = "masterMac";
+-static const char* sLinkSettingSlaveMac = "slaveMac";
+-
+ static const char* sInputSectionName = "input";
+ settings_input gInputSettings;
+ static const char* sInputSettingAButtonName = "buttonA";
+@@ -91,29 +87,6 @@
+     return def;
+ }
+ 
+-static void parseMacAddress(const char* str, u8* dst)
+-{
+-    int len = strlen(str);
+-    if(len != 12)
+-        return;
+-    for(int i = 0; i < 12; i += 2)
+-    {
+-        char topChar = to_upper(str[i]);
+-        int top;
+-        if(topChar >= '0' && topChar <= '9')
+-            top = topChar - '0';
+-        else
+-            top = topChar - 'A' + 0xA;
+-        char bottomChar = to_upper(str[i + 1]);
+-        int bottom;
+-        if(bottomChar >= '0' && bottomChar <= '9')
+-            bottom = bottomChar - '0';
+-        else
+-            bottom = bottomChar - 'A' + 0xA;
+-        dst[i >> 1] = (top << 4) | bottom;
+-    }
+-}
+-
+ static u32 parseUInt(const char* str)
+ {
+     u32 result = 0;
+@@ -146,13 +119,6 @@
+         else if(!strcmp(key, sEmuSettingSkipIntroName))
+             gEmuSettingSkipIntro = parseBoolean(value, false);
+     }
+-    else if(!strcmp(section, sLinkSectionName))
+-    {
+-        if(!strcmp(key, sLinkSettingMasterMac))
+-            parseMacAddress(value, vram_cd->sioWork.masterMac);
+-        else if(!strcmp(key, sLinkSettingSlaveMac))
+-            parseMacAddress(value, vram_cd->sioWork.slaveMac);
+-    }
+     else if(!strcmp(section, sInputSectionName))
+     {
+         if(!strcmp(key, sInputSettingAButtonName))
+@@ -194,10 +160,6 @@
+     writer.WriteBooleanProperty(sEmuSettingGbaColorsName, gEmuSettingGbaColors);
+     writer.WriteBooleanProperty(sEmuSettingSkipIntroName, gEmuSettingSkipIntro);
+ 
+-    writer.WriteSection(sLinkSectionName);
+-    writer.WriteMacAddressProperty(sLinkSettingMasterMac, vram_cd->sioWork.masterMac);
+-    writer.WriteMacAddressProperty(sLinkSettingSlaveMac, vram_cd->sioWork.slaveMac);
+-
+     writer.WriteSection(sInputSectionName);
+     writer.WriteIntegerProperty(sInputSettingAButtonName, gInputSettings.buttonA);
+     writer.WriteIntegerProperty(sInputSettingBButtonName, gInputSettings.buttonB);
+
