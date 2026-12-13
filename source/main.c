@@ -111,8 +111,8 @@ static void WaitForReturn(const char *message)
 {
     consoleSelect(&bottomScreen);
     consoleClear();
-    iprintf("%s\n\n", message);
-    iprintf("Press B or START to return.\n");
+    printf("%s\n\n", message);
+    printf("Press B or START to return.\n");
 
     while (1) {
         swiWaitForVBlank();
@@ -128,12 +128,12 @@ static void HostMode(void)
 
     consoleSelect(&topScreen);
     consoleClear();
-    iprintf("GBA WIRELESS LINK 0.1\n");
-    iprintf("HOST MODE\n");
+    printf("GBA WIRELESS LINK 0.1\n");
+    printf("HOST MODE\n");
 
     consoleSelect(&bottomScreen);
     consoleClear();
-    iprintf("Starting local host...\n");
+    printf("Starting local host...\n");
 
     // One client for the first hardware test.
     Wifi_MultiplayerHostMode(1, sizeof(HostPacket), sizeof(ClientPacket));
@@ -169,19 +169,19 @@ static void HostMode(void)
 
         consoleSelect(&bottomScreen);
         consoleClear();
-        iprintf("HOST: GBA-WLINK\n\n");
-        iprintf("Clients: %d / 1\n", clients);
-        iprintf("Replies received: %lu\n",
+        printf("HOST: GBA-WLINK\n\n");
+        printf("Clients: %d / 1\n", clients);
+        printf("Replies received: %lu\n",
                 (unsigned long)hostPacketsReceived);
-        iprintf("Last client seq: %lu\n",
+        printf("Last client seq: %lu\n",
                 (unsigned long)lastClientSequence);
-        iprintf("Client saw host seq: %lu\n",
+        printf("Client saw host seq: %lu\n",
                 (unsigned long)lastClientHostEcho);
-        iprintf("Client buttons: %04X\n", lastClientButtons);
-        iprintf("Invalid packets: %lu\n",
+        printf("Client buttons: %04X\n", lastClientButtons);
+        printf("Invalid packets: %lu\n",
                 (unsigned long)invalidPackets);
-        iprintf("\nHold buttons to test input.\n");
-        iprintf("START: disconnect\n");
+        printf("\nHold buttons to test input.\n");
+        printf("START: disconnect\n");
     }
 
     Wifi_MultiplayerAllowNewClients(false);
@@ -212,12 +212,12 @@ static void ClientMode(void)
 
     consoleSelect(&topScreen);
     consoleClear();
-    iprintf("GBA WIRELESS LINK 0.1\n");
-    iprintf("JOIN MODE\n");
+    printf("GBA WIRELESS LINK 0.1\n");
+    printf("JOIN MODE\n");
 
     consoleSelect(&bottomScreen);
     consoleClear();
-    iprintf("Starting client mode...\n");
+    printf("Starting client mode...\n");
 
     Wifi_MultiplayerClientMode(sizeof(ClientPacket));
     Wifi_MultiplayerFromHostSetPacketHandler(FromHostPacketHandler);
@@ -238,18 +238,18 @@ static void ClientMode(void)
 
         consoleSelect(&bottomScreen);
         consoleClear();
-        iprintf("JOIN: searching...\n\n");
-        iprintf("Looking for GBA-WLINK.\n");
-        iprintf("Keep HOST nearby.\n\n");
-        iprintf("B: cancel\n");
-        iprintf("Access points: %d\n", Wifi_GetNumAP());
+        printf("JOIN: searching...\n\n");
+        printf("Looking for GBA-WLINK.\n");
+        printf("Keep HOST nearby.\n\n");
+        printf("B: cancel\n");
+        printf("Access points: %d\n", Wifi_GetNumAP());
     }
 
     consoleSelect(&bottomScreen);
     consoleClear();
-    iprintf("Found GBA-WLINK!\n");
-    iprintf("Channel: %d\n", selectedAP.channel);
-    iprintf("Connecting...\n");
+    printf("Found GBA-WLINK!\n");
+    printf("Channel: %d\n", selectedAP.channel);
+    printf("Connecting...\n");
 
     Wifi_ConnectOpenAP(&selectedAP);
 
@@ -270,9 +270,9 @@ static void ClientMode(void)
             oldStatus = status;
             consoleSelect(&bottomScreen);
             consoleClear();
-            iprintf("Connecting to GBA-WLINK\n\n");
+            printf("Connecting to GBA-WLINK\n\n");
             if (status >= 0 && status < 7)
-                iprintf("%s\n", ASSOCSTATUS_STRINGS[status]);
+                printf("%s\n", ASSOCSTATUS_STRINGS[status]);
         }
 
         if (status == ASSOCSTATUS_CANNOTCONNECT) {
@@ -303,18 +303,18 @@ static void ClientMode(void)
 
         consoleSelect(&bottomScreen);
         consoleClear();
-        iprintf("JOINED: GBA-WLINK\n\n");
-        iprintf("Host packets: %lu\n",
+        printf("JOINED: GBA-WLINK\n\n");
+        printf("Host packets: %lu\n",
                 (unsigned long)clientPacketsReceived);
-        iprintf("Last host seq: %lu\n",
+        printf("Last host seq: %lu\n",
                 (unsigned long)lastHostSequence);
-        iprintf("Host buttons: %04X\n", lastHostButtons);
-        iprintf("Replies prepared: %lu\n",
+        printf("Host buttons: %04X\n", lastHostButtons);
+        printf("Replies prepared: %lu\n",
                 (unsigned long)clientPacket.sequence);
-        iprintf("Invalid packets: %lu\n",
+        printf("Invalid packets: %lu\n",
                 (unsigned long)invalidPackets);
-        iprintf("\nHold buttons to test input.\n");
-        iprintf("START: disconnect\n");
+        printf("\nHold buttons to test input.\n");
+        printf("START: disconnect\n");
     }
 
     Wifi_IdleMode();
@@ -336,11 +336,11 @@ int main(void)
     consoleSelect(&topScreen);
     consoleArm7Setup(&topScreen, 1024);
 
-    iprintf("GBA WIRELESS LINK 0.1\n");
-    iprintf("Initializing DS-mode Wi-Fi...\n");
+    printf("GBA WIRELESS LINK 0.1\n");
+    printf("Initializing DS-mode Wi-Fi...\n");
 
     if (!Wifi_InitDefault(INIT_ONLY | WIFI_LOCAL_ONLY)) {
-        iprintf("Wi-Fi initialization failed.\n");
+        printf("Wi-Fi initialization failed.\n");
         while (1) {
             swiWaitForVBlank();
             scanKeys();
@@ -352,18 +352,18 @@ int main(void)
     while (1) {
         consoleSelect(&topScreen);
         consoleClear();
-        iprintf("GBA WIRELESS LINK 0.1\n");
-        iprintf("LOCAL MULTIPLAYER TEST\n\n");
-        iprintf("X: HOST (create room)\n");
-        iprintf("Y: JOIN (find room)\n");
-        iprintf("START: EXIT\n");
+        printf("GBA WIRELESS LINK 0.1\n");
+        printf("LOCAL MULTIPLAYER TEST\n\n");
+        printf("X: HOST (create room)\n");
+        printf("Y: JOIN (find room)\n");
+        printf("START: EXIT\n");
 
         consoleSelect(&bottomScreen);
         consoleClear();
-        iprintf("Start HOST first, then JOIN.\n\n");
-        iprintf("New 3DS: TWiLight Menu++\n");
-        iprintf("DS: R4 flashcart\n");
-        iprintf("No router / Internet needed.\n");
+        printf("Start HOST first, then JOIN.\n\n");
+        printf("New 3DS: TWiLight Menu++\n");
+        printf("DS: R4 flashcart\n");
+        printf("No router / Internet needed.\n");
 
         while (1) {
             swiWaitForVBlank();
