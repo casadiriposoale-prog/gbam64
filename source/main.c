@@ -1,343 +1,290 @@
 // SPDX-License-Identifier: MIT
-// GBA Wireless Link 0.1 - DS local wireless diagnostic
-// Uses the official BlocksDS DSWiFi local multiplayer API.
-// This is a transport test, not yet a GBA Link Cable emulator.
+// GBA Wireless Link 0.3 - NiFi raw-frame discovery diagnostic.
+//
+// Uses the DS NiFi approach: raw 802.11 frames, promiscuous receive,
+// fixed local channel, no access point and no manual MAC configuration.
+// The MAC is carried internally as a peer identity; the user never enters it.
+//
+// This is a transport diagnostic. It does NOT yet emulate the GBA Link Cable
+// registers or enable Mario Kart multiplayer.
 
-#include <stdio.h>
 #include <nds.h>
 #include <dswifi9.h>
+#include <stdio.h>
+#include <string.h>
 
-#define GWL_GAME_ID 0x4742574Cu
-#define GWL_MAGIC   0x47424C4Bu
-#define GWL_CHANNEL 6
+#define GWL_VERSION          1
+#define GWL_MAGIC            0x314C5747u /* "GWL1" in little-endian memory */
+#define GWL_GAME_CODE        0x454B4D41u /* "AMKE" - Mario Kart Super Circuit USA */
+#define NIFI_CHANNEL         10
+#define NIFI_RATE            WIFI_TRANSFER_RATE_2MBPS
+#define RX_QUEUE_SIZE        16
+#define RX_QUEUE_MASK        (RX_QUEUE_SIZE - 1)
+#define NIFI_HEADER_SIZE     32
 
-typedef struct {
+enum NifiPacketType {
+    NIFI_PACKET_HELLO = 1,
+    NIFI_PACKET_DATA  = 2
+};
+
+typedef struct __attribute__((packed)) {
+    u16 frame_control;
+    u16 duration;
+    u8 addr1[6];
+    u8 addr2[6];
+    u8 addr3[6];
+    u16 sequence_control;
+} Ieee80211Header;
+
+typedef struct __attribute__((packed)) {
+    u8 dsap;
+    u8 ssap;
+    u8 control;
+    u8 oui[3];
+    u16 protocol;
+} LlcSnapHeader;
+
+typedef struct __attribute__((packed)) {
     u32 magic;
+    u32 game_code;
+    u8 version;
+    u8 packet_type;
+    u16 flags;
+    u8 sender_mac[6];
+    u16 reserved;
+    u32 nonce;
     u32 sequence;
+    u32 echo_sequence;
     u16 buttons;
     u16 frame;
-} HostPacket;
+} NifiPayload;
 
-typedef struct {
-    u32 magic;
-    u32 sequence;
-    u32 host_sequence_seen;
-    u16 buttons;
-    u16 frame;
-} ClientPacket;
+typedef struct __attribute__((packed, aligned(4))) {
+    Ieee80211Header ieee;
+    LlcSnapHeader llc;
+    NifiPayload payload;
+} NifiFrame;
 
 static PrintConsole topScreen;
 static PrintConsole bottomScreen;
-static Wifi_AccessPoint selectedAP;
-static char localMac[13] = "unavailable";
 
-static volatile u32 hostPacketsReceived;
-static volatile u32 clientPacketsReceived;
-static volatile u32 lastHostSequence;
-static volatile u32 lastClientSequence;
-static volatile u32 lastClientHostEcho;
-static volatile u16 lastHostButtons;
-static volatile u16 lastClientButtons;
-static volatile u32 invalidPackets;
+static u8 localMac[6];
+static u8 peerMac[6];
+static u32 localNonce;
+static u32 peerNonce;
+static bool peerKnown;
+static u32 frameCounter;
+static u32 txSequence;
+static u32 lastPeerSequence;
+static u32 peerLastSeenFrame;
+static u32 txPackets;
+static u32 rxPackets;
+static u32 lostPackets;
+static u32 invalidPackets;
+static u32 txErrors;
+static u32 rxQueueOverflows;
+static u16 peerButtons;
+static u32 peerEchoSequence;
+static u16 ieeeSequence;
 
-static HostPacket hostPacket;
-static ClientPacket clientPacket;
+static NifiPayload rxQueue[RX_QUEUE_SIZE];
+static volatile u8 rxWriteIndex;
+static volatile u8 rxReadIndex;
+static volatile u32 rxOverflowCount;
 
-static void ReadLocalMac(void)
+static const u8 llcBytes[8] = {
+    0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00, 0x08, 0xFE
+};
+
+static bool MacEqual(const u8 *a, const u8 *b)
 {
-    u8 mac[6];
-    int bytes = Wifi_GetData(WIFIGETDATA_MACADDRESS, sizeof(mac), mac);
-
-    if (bytes < (int)sizeof(mac))
-        return;
-
-    snprintf(localMac, sizeof(localMac), "%02X%02X%02X%02X%02X%02X",
-             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    return memcmp(a, b, 6) == 0;
 }
 
-static void ResetStats(void)
+static u32 MakeNonce(const u8 *mac)
 {
-    hostPacketsReceived = 0;
-    clientPacketsReceived = 0;
-    lastHostSequence = 0;
-    lastClientSequence = 0;
-    lastClientHostEcho = 0;
-    lastHostButtons = 0;
-    lastClientButtons = 0;
-    invalidPackets = 0;
-    hostPacket.sequence = 0;
-    clientPacket.sequence = 0;
+    u32 value = 0xA5C39E71u;
+    for (int i = 0; i < 6; i++)
+        value = (value << 5) ^ (value >> 27) ^ mac[i];
+    return value ? value : 1;
 }
 
-static void FromClientPacketHandler(Wifi_MPPacketType type, int aid,
-                                    int base, int len)
+static void RawPacketHandler(int address, int length)
 {
-    ClientPacket packet;
+    u8 buffer[128] __attribute__((aligned(4)));
+    NifiPayload packet;
 
-    if (type != WIFI_MPTYPE_REPLY)
-        return;
-
-    if (len < (int)sizeof(packet) || aid < 1 ||
-        aid > WIFI_MAX_MULTIPLAYER_CLIENTS) {
+    if (length < NIFI_HEADER_SIZE + (int)sizeof(packet) ||
+        length > (int)sizeof(buffer)) {
         invalidPackets++;
         return;
     }
 
-    Wifi_RxRawReadPacket(base, sizeof(packet), &packet);
+    Wifi_RxRawReadPacket((u32)address, (u32)length, buffer);
 
-    if (packet.magic != GWL_MAGIC) {
-        invalidPackets++;
+    if (memcmp(buffer + 24, llcBytes, sizeof(llcBytes)) != 0) {
         return;
     }
 
-    lastClientSequence = packet.sequence;
-    lastClientHostEcho = packet.host_sequence_seen;
-    lastClientButtons = packet.buttons;
-    hostPacketsReceived++;
+    memcpy(&packet, buffer + NIFI_HEADER_SIZE, sizeof(packet));
+
+    if (packet.magic != GWL_MAGIC ||
+        packet.game_code != GWL_GAME_CODE ||
+        packet.version != GWL_VERSION) {
+        return;
+    }
+
+    if (MacEqual(packet.sender_mac, localMac))
+        return;
+
+    u8 next = (rxWriteIndex + 1) & RX_QUEUE_MASK;
+    if (next == rxReadIndex) {
+        rxOverflowCount++;
+        return;
+    }
+
+    memcpy(&rxQueue[rxWriteIndex], &packet, sizeof(packet));
+    rxWriteIndex = next;
 }
 
-static void FromHostPacketHandler(Wifi_MPPacketType type, int base, int len)
+static bool PopReceivedPacket(NifiPayload *packet)
 {
-    HostPacket packet;
+    bool available = false;
+    int oldIme = enterCriticalSection();
 
-    if (type != WIFI_MPTYPE_CMD)
-        return;
-
-    if (len < (int)sizeof(packet)) {
-        invalidPackets++;
-        return;
+    if (rxReadIndex != rxWriteIndex) {
+        memcpy(packet, &rxQueue[rxReadIndex], sizeof(*packet));
+        rxReadIndex = (rxReadIndex + 1) & RX_QUEUE_MASK;
+        available = true;
     }
 
-    Wifi_RxRawReadPacket(base, sizeof(packet), &packet);
-
-    if (packet.magic != GWL_MAGIC) {
-        invalidPackets++;
-        return;
-    }
-
-    lastHostSequence = packet.sequence;
-    lastHostButtons = packet.buttons;
-    clientPacketsReceived++;
+    leaveCriticalSection(oldIme);
+    return available;
 }
 
-static void WaitForReturn(const char *message)
+static void ProcessReceivedPackets(void)
 {
-    consoleSelect(&bottomScreen);
-    consoleClear();
-    printf("%s\n\n", message);
-    printf("Press B or START to return.\n");
+    NifiPayload packet;
 
-    while (1) {
-        swiWaitForVBlank();
-        scanKeys();
-        if (keysDown() & (KEY_B | KEY_START))
-            break;
+    while (PopReceivedPacket(&packet)) {
+        if (peerKnown && !MacEqual(packet.sender_mac, peerMac))
+            continue;
+
+        if (!peerKnown) {
+            memcpy(peerMac, packet.sender_mac, sizeof(peerMac));
+            peerNonce = packet.nonce;
+            peerKnown = true;
+            lastPeerSequence = packet.sequence;
+            peerLastSeenFrame = frameCounter;
+        } else if (packet.nonce != peerNonce) {
+            // The peer restarted. Keep the same peer identity and reset sequence tracking.
+            peerNonce = packet.nonce;
+            lastPeerSequence = packet.sequence;
+            lostPackets = 0;
+        }
+
+        peerLastSeenFrame = frameCounter;
+
+        if (packet.packet_type == NIFI_PACKET_DATA) {
+            if (packet.sequence > lastPeerSequence + 1)
+                lostPackets += packet.sequence - lastPeerSequence - 1;
+
+            if (packet.sequence > lastPeerSequence)
+                lastPeerSequence = packet.sequence;
+
+            peerButtons = packet.buttons;
+            peerEchoSequence = packet.echo_sequence;
+            rxPackets++;
+        }
     }
+
+    if (peerKnown && frameCounter - peerLastSeenFrame > 180) {
+        peerKnown = false;
+        memset(peerMac, 0, sizeof(peerMac));
+        peerNonce = 0;
+        lastPeerSequence = 0;
+        peerButtons = 0;
+        peerEchoSequence = 0;
+    }
+
+    rxQueueOverflows = rxOverflowCount;
 }
 
-static void HostMode(void)
+static int SendNifiPacket(u8 packetType, u16 buttons)
 {
-    ResetStats();
+    NifiFrame frame;
+    memset(&frame, 0, sizeof(frame));
 
+    // Match the classic DS NiFi raw-data framing: 802.11 data frame,
+    // broadcast addresses, followed by LLC/SNAP protocol 0x08FE.
+    frame.ieee.frame_control = 0x0208;
+    frame.ieee.duration = 0;
+    memset(frame.ieee.addr1, 0xFF, 6);
+    memset(frame.ieee.addr2, 0xFF, 6);
+    memset(frame.ieee.addr3, 0xFF, 6);
+    frame.ieee.sequence_control = (ieeeSequence++ & 0x0FFF) << 4;
+
+    memcpy(&frame.llc, llcBytes, sizeof(llcBytes));
+
+    frame.payload.magic = GWL_MAGIC;
+    frame.payload.game_code = GWL_GAME_CODE;
+    frame.payload.version = GWL_VERSION;
+    frame.payload.packet_type = packetType;
+    memcpy(frame.payload.sender_mac, localMac, sizeof(localMac));
+    frame.payload.nonce = localNonce;
+    frame.payload.sequence = ++txSequence;
+    frame.payload.echo_sequence = lastPeerSequence;
+    frame.payload.buttons = buttons;
+    frame.payload.frame = (u16)frameCounter;
+
+    int result = Wifi_RawTxFrame(sizeof(frame), NIFI_RATE, &frame);
+    if (result == 0)
+        txPackets++;
+    else
+        txErrors++;
+
+    return result;
+}
+
+static void DrawScreen(void)
+{
     consoleSelect(&topScreen);
     consoleClear();
-    printf("GBA WIRELESS LINK 0.2\n");
-    printf("HOST MODE\n");
+    printf("GBA WIRELESS LINK 0.3\n");
+    printf("NIFI DIRECT DISCOVERY\n");
+    printf("----------------------\n");
+    printf("Channel: %d  Rate: 2 Mbps\n", NIFI_CHANNEL);
+    printf("Game: MARIO KART USA\n");
+    printf("MAC setup: AUTOMATIC\n");
 
     consoleSelect(&bottomScreen);
     consoleClear();
-    printf("Starting local host...\n");
-
-    // One client for the first hardware test.
-    Wifi_MultiplayerHostMode(1, sizeof(HostPacket), sizeof(ClientPacket));
-    Wifi_MultiplayerFromClientSetPacketHandler(FromClientPacketHandler);
-
-    while (!Wifi_LibraryModeReady())
-        cothread_yield_irq(IRQ_VBLANK);
-
-    Wifi_SetChannel(GWL_CHANNEL);
-    Wifi_MultiplayerAllowNewClients(true);
-    Wifi_BeaconStart("GBA-WLINK", GWL_GAME_ID);
-
-    cothread_yield_irq(IRQ_VBLANK);
-    cothread_yield_irq(IRQ_VBLANK);
-
-    while (1) {
-        cothread_yield_irq(IRQ_VBLANK);
-        scanKeys();
-
-        if (keysDown() & KEY_START)
-            break;
-
-        int clients = Wifi_MultiplayerGetNumClients();
-
-        if (clients > 0) {
-            hostPacket.magic = GWL_MAGIC;
-            hostPacket.sequence++;
-            hostPacket.buttons = keysHeld();
-            hostPacket.frame = (u16)hostPacket.sequence;
-
-            Wifi_MultiplayerHostCmdTxFrame(&hostPacket, sizeof(hostPacket));
-        }
-
-        consoleSelect(&bottomScreen);
-        consoleClear();
-        printf("HOST: GBA-WLINK\n\n");
-        printf("Clients: %d / 1\n", clients);
-        printf("Replies received: %lu\n",
-                (unsigned long)hostPacketsReceived);
-        printf("Last client seq: %lu\n",
-                (unsigned long)lastClientSequence);
-        printf("Client saw host seq: %lu\n",
-                (unsigned long)lastClientHostEcho);
-        printf("Client buttons: %04X\n", lastClientButtons);
-        printf("Invalid packets: %lu\n",
-                (unsigned long)invalidPackets);
-        printf("\nHold buttons to test input.\n");
-        printf("START: disconnect\n");
+    printf("Status: %s\n\n", peerKnown ? "PEER FOUND" : "SEARCHING");
+    if (peerKnown) {
+        printf("Peer ID: **:**:**:**:%02X:%02X\n",
+               peerMac[4], peerMac[5]);
+        printf("Peer nonce: %08lX\n", (unsigned long)peerNonce);
+    } else {
+        printf("Waiting for another console...\n");
+        printf("Start this same app on both DS systems.\n");
     }
 
-    Wifi_MultiplayerAllowNewClients(false);
-    Wifi_IdleMode();
-}
-
-static bool FindOurHost(void)
-{
-    int count = Wifi_GetNumAP();
-
-    for (int i = 0; i < count; i++) {
-        Wifi_AccessPoint ap;
-        Wifi_GetAPData(i, &ap);
-
-        if (ap.nintendo.game_id == GWL_GAME_ID &&
-            ap.nintendo.allows_connections) {
-            selectedAP = ap;
-            return true;
-        }
-    }
-
-    return false;
-}
-
-static void ClientMode(void)
-{
-    ResetStats();
-
-    consoleSelect(&topScreen);
-    consoleClear();
-    printf("GBA WIRELESS LINK 0.2\n");
-    printf("JOIN MODE\n");
-
-    consoleSelect(&bottomScreen);
-    consoleClear();
-    printf("Starting client mode...\n");
-
-    Wifi_MultiplayerClientMode(sizeof(ClientPacket));
-    Wifi_MultiplayerFromHostSetPacketHandler(FromHostPacketHandler);
-
-    while (!Wifi_LibraryModeReady())
-        cothread_yield_irq(IRQ_VBLANK);
-
-    Wifi_ScanMode();
-
-    while (!FindOurHost()) {
-        cothread_yield_irq(IRQ_VBLANK);
-        scanKeys();
-
-        if (keysDown() & KEY_B) {
-            Wifi_IdleMode();
-            return;
-        }
-
-        consoleSelect(&bottomScreen);
-        consoleClear();
-        printf("JOIN: searching...\n\n");
-        printf("Looking for GBA-WLINK.\n");
-        printf("Keep HOST nearby.\n\n");
-        printf("B: cancel\n");
-        printf("Access points: %d\n", Wifi_GetNumAP());
-    }
-
-    consoleSelect(&bottomScreen);
-    consoleClear();
-    printf("Found GBA-WLINK!\n");
-    printf("Channel: %d\n", selectedAP.channel);
-    printf("Connecting...\n");
-
-    Wifi_ConnectOpenAP(&selectedAP);
-
-    int oldStatus = -1;
-
-    while (1) {
-        cothread_yield_irq(IRQ_VBLANK);
-        scanKeys();
-
-        if (keysDown() & KEY_B) {
-            Wifi_IdleMode();
-            return;
-        }
-
-        int status = Wifi_AssocStatus();
-
-        if (status != oldStatus) {
-            oldStatus = status;
-            consoleSelect(&bottomScreen);
-            consoleClear();
-            printf("Connecting to GBA-WLINK\n\n");
-            if (status >= 0 && status < 7)
-                printf("%s\n", ASSOCSTATUS_STRINGS[status]);
-        }
-
-        if (status == ASSOCSTATUS_CANNOTCONNECT) {
-            WaitForReturn("Connection failed.");
-            Wifi_IdleMode();
-            return;
-        }
-
-        if (status == ASSOCSTATUS_ASSOCIATED)
-            break;
-    }
-
-    while (1) {
-        cothread_yield_irq(IRQ_VBLANK);
-        scanKeys();
-
-        if (keysDown() & KEY_START)
-            break;
-
-        clientPacket.magic = GWL_MAGIC;
-        clientPacket.sequence++;
-        clientPacket.host_sequence_seen = lastHostSequence;
-        clientPacket.buttons = keysHeld();
-        clientPacket.frame = (u16)clientPacket.sequence;
-
-        Wifi_MultiplayerClientReplyTxFrame(&clientPacket,
-                                           sizeof(clientPacket));
-
-        consoleSelect(&bottomScreen);
-        consoleClear();
-        printf("JOINED: GBA-WLINK\n\n");
-        printf("Host packets: %lu\n",
-                (unsigned long)clientPacketsReceived);
-        printf("Last host seq: %lu\n",
-                (unsigned long)lastHostSequence);
-        printf("Host buttons: %04X\n", lastHostButtons);
-        printf("Replies prepared: %lu\n",
-                (unsigned long)clientPacket.sequence);
-        printf("Invalid packets: %lu\n",
-                (unsigned long)invalidPackets);
-        printf("\nHold buttons to test input.\n");
-        printf("START: disconnect\n");
-    }
-
-    Wifi_IdleMode();
+    printf("\nTX packets: %lu\n", (unsigned long)txPackets);
+    printf("RX packets: %lu\n", (unsigned long)rxPackets);
+    printf("Lost sequence: %lu\n", (unsigned long)lostPackets);
+    printf("TX errors: %lu\n", (unsigned long)txErrors);
+    printf("Invalid frames: %lu\n", (unsigned long)invalidPackets);
+    printf("RX queue overflow: %lu\n", (unsigned long)rxQueueOverflows);
+    printf("Peer buttons: %04X\n", peerButtons);
+    printf("Peer echo: %lu\n", (unsigned long)peerEchoSequence);
+    printf("\nA: reset counters   START: exit\n");
+    printf("No router. No manual MAC entry.\n");
 }
 
 int main(void)
 {
     videoSetMode(MODE_0_2D);
     videoSetModeSub(MODE_0_2D);
-
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankC(VRAM_C_SUB_BG);
 
@@ -348,12 +295,11 @@ int main(void)
 
     consoleSelect(&topScreen);
     consoleArm7Setup(&topScreen, 1024);
+    printf("Initializing DS NiFi raw wireless...\n");
 
-    printf("GBA WIRELESS LINK 0.2\n");
-    printf("Initializing DS-mode Wi-Fi...\n");
-
+    // Force DS compatibility mode even on DSi/3DS hardware.
     if (!Wifi_InitDefault(INIT_ONLY | WIFI_LOCAL_ONLY)) {
-        printf("Wi-Fi initialization failed.\n");
+        printf("DSWiFi initialization failed.\n");
         while (1) {
             swiWaitForVBlank();
             scanKeys();
@@ -362,49 +308,70 @@ int main(void)
         }
     }
 
-    while (!Wifi_LibraryModeReady())
-        cothread_yield_irq(IRQ_VBLANK);
-    ReadLocalMac();
+    Wifi_SetPromiscuousMode(1);
+    Wifi_RawSetPacketHandler(RawPacketHandler);
+    Wifi_EnableWifi();
+    Wifi_SetChannel(NIFI_CHANNEL);
 
-    while (1) {
+    for (int i = 0; i < 6; i++)
+        swiWaitForVBlank();
+
+    int macBytes = Wifi_GetData(WIFIGETDATA_MACADDRESS,
+                                sizeof(localMac), localMac);
+    if (macBytes < (int)sizeof(localMac)) {
         consoleSelect(&topScreen);
         consoleClear();
-        printf("GBA WIRELESS LINK 0.2\n");
-        printf("LOCAL MULTIPLAYER TEST\n");
-        printf("WI-FI MAC: %s\n\n", localMac);
-        printf("X: HOST (create room)\n");
-        printf("Y: JOIN (find room)\n");
-        printf("START: EXIT\n");
-
-        consoleSelect(&bottomScreen);
-        consoleClear();
-        printf("Start HOST first, then JOIN.\n\n");
-        printf("New 3DS: TWiLight Menu++\n");
-        printf("DS: R4 flashcart\n");
-        printf("No router / Internet needed.\n");
-
+        printf("Could not read Wi-Fi hardware ID.\n");
         while (1) {
             swiWaitForVBlank();
             scanKeys();
-
-            u16 keys = keysDown();
-
-            if (keys & KEY_X) {
-                HostMode();
+            if (keysDown() & KEY_START)
                 break;
-            }
-
-            if (keys & KEY_Y) {
-                ClientMode();
-                break;
-            }
-
-            if (keys & KEY_START) {
-                Wifi_DisableWifi();
-                return 0;
-            }
         }
+        Wifi_DisableWifi();
+        Wifi_Deinit();
+        return 1;
     }
 
+    localNonce = MakeNonce(localMac);
+
+    while (1) {
+        swiWaitForVBlank();
+        scanKeys();
+        frameCounter++;
+
+        ProcessReceivedPackets();
+
+        u16 keys = keysHeld();
+        u8 packetType = peerKnown ? NIFI_PACKET_DATA : NIFI_PACKET_HELLO;
+
+        // Discovery beacons are sent at 10 Hz; once a peer is found,
+        // stream compact input/sequence packets every VBlank.
+        if (!peerKnown || (frameCounter % 6) == 0)
+            SendNifiPacket(NIFI_PACKET_HELLO, keys);
+
+        if (peerKnown)
+            SendNifiPacket(packetType, keys);
+
+        if (keysDown() & KEY_A) {
+            txPackets = 0;
+            rxPackets = 0;
+            lostPackets = 0;
+            invalidPackets = 0;
+            txErrors = 0;
+            rxOverflowCount = 0;
+            rxQueueOverflows = 0;
+        }
+
+        if ((frameCounter & 3) == 0)
+            DrawScreen();
+
+        if (keysDown() & KEY_START)
+            break;
+    }
+
+    Wifi_RawSetPacketHandler(NULL);
+    Wifi_DisableWifi();
+    Wifi_Deinit();
     return 0;
 }
