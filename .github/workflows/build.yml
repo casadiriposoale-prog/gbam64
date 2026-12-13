@@ -55,3 +55,45 @@ jobs:
 
       - name: Check patch whitespace
         run: git -C /tmp/GBARunner2 diff --check
+
+  gbarunner2-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout patch repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and patch GBARunner2
+        run: |
+          git clone --no-checkout https://github.com/Gericom/GBARunner2.git "$GITHUB_WORKSPACE/GBARunner2"
+          git -C "$GITHUB_WORKSPACE/GBARunner2" fetch --depth=1 origin 0b8bbe3a331cee8a23cd292b0716ed7f997fce29
+          git -C "$GITHUB_WORKSPACE/GBARunner2" checkout --detach FETCH_HEAD
+          git -C "$GITHUB_WORKSPACE/GBARunner2" apply "$GITHUB_WORKSPACE/patches/GBARunner2-wifi-link/0001-nifi-auto-discovery.patch"
+
+      - name: Build DS and 3DS variants with devkitPro
+        run: |
+          docker pull devkitpro/devkitarm:latest
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/GBARunner2:/work/GBARunner2" \
+            -w /work/GBARunner2 \
+            devkitpro/devkitarm:latest \
+            bash -lc '
+              set -e
+              mkdir -p build
+              make clean
+              make
+              cp GBARunner2.nds build/GBARunner2_arm9dldi_ds.nds
+              make clean
+              make all ARM7_DLDI=1
+              cp GBARunner2.nds build/GBARunner2_arm7dldi_ds.nds
+              make clean
+              make all ARM7_DLDI=1 USE_3DS_32MB=1
+              cp GBARunner2.nds build/GBARunner2_arm7dldi_3ds.nds
+            '
+
+      - name: Upload patched GBARunner2 builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: gbarunner2-nifi-auto-pairing
+          path: GBARunner2/build/*.nds
+          if-no-files-found: error
+          retention-days: 30
