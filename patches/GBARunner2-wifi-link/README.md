@@ -38,8 +38,10 @@ checks that the patch applies cleanly to the pinned upstream commit.
 - Discovery beacons continue as a keepalive; a silent peer is dropped and discovery
   restarts.
 - The Wi-Fi radio is fixed to channel 10.
-- The settings parser no longer reads or writes the legacy `[link]` MAC fields.
-  The old fields remain in the shared `sio_work_t` structure to preserve its layout.
+- Legacy `masterMac` / `slaveMac` values may remain in an existing INI file, but
+  the SIO bridge ignores them. The shared `sio_work_t` fields and ARM9 settings
+  code are left untouched to preserve the original shared-memory and VRAM layout.
+  Users do not need to add or edit any MAC values.
 
 ## Wire format
 
@@ -52,6 +54,7 @@ diagnostic app.
 ## Important limits
 
 - This is an experimental source patch, not a released GBARunner2 binary.
+- The patch changes only ARM7 sources; the ARM9 settings/VRAM layout is left unchanged.
 - It has not been tested on the New 3DS + DS Lite hardware combination.
 - The deterministic MAC ordering is a transport-level role assignment; actual
   Mario Kart multiplayer must still be tested in-game.
