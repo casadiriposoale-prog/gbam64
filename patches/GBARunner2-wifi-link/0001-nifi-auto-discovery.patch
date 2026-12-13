@@ -365,6 +365,7 @@ diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
 @@ -12,6 +12,9 @@
  #include "sio/sio.h"
  #include "rtc.h"
++#include <nds/arm7/clock.h>
  
 +// Periodic Wi-Fi peer discovery while the ARM7 waits for IPC commands.
 +void sio_update();
