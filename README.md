@@ -23,12 +23,11 @@ The MAC address is used internally to distinguish the peer from our own frames. 
 
 ## Test
 
-1. Copy the same `gba_wireless_link_04.nds` to both consoles.
-2. Launch it on both consoles.
-3. Keep the consoles nearby.
-4. Both should automatically discover each other.
-5. Confirm that TX and RX counters increase on both screens.
-6. Press A to reset counters, START to exit.
+1. Copy `gba_wireless_link_04.nds` to both consoles, or run it on one console and a patched GBARunner2 build on the other.
+2. Launch the programs and keep the consoles nearby.
+3. Both should automatically discover each other.
+4. Confirm that discovery counters increase and the screen reports PEER FOUND.
+5. Press A to reset counters, START to exit.
 
 No HOST/JOIN selection and no manual MAC configuration are needed for this discovery test.
 
@@ -36,7 +35,7 @@ No HOST/JOIN selection and no manual MAC configuration are needed for this disco
 
 The original GBARunner2 `wifi_link` branch already forwards GBA SIO traffic through raw DS Wi-Fi frames, but it expects fixed `masterMac` and `slaveMac` values in `/_gba/gbarunner2.ini`. This project is testing a broadcast discovery/peer handshake so that those addresses can be learned automatically.
 
-The low-level raw-frame approach is preferred for GBA SIO traffic. High-level lobby protocols with timer-driven acknowledgement/retry queues are useful for ordinary game state, but may add unnecessary latency to emulated serial transfers.
+The GBARunner2 patch now sends the same compact broadcast discovery and unicast acknowledgement using the existing SIO-compatible `addr3` frame. It keeps the GBA SIO normal/multiplayer state machine and only replaces the static MAC pairing.
 
 ## GBARunner2 automatic NiFi pairing patch
 
@@ -48,7 +47,11 @@ base revision, apply instructions, and compatibility limits.
 
 ## Mario Kart Super Circuit: next integration milestone
 
-After the mixed DS Lite + New 3DS transport test passes, the next task is to port automatic peer discovery into the GBARunner2 SIO bridge, replace static MAC configuration, and preserve the GBA multiplayer transfer timing/state machine.
+Automatic peer discovery is now implemented as an experimental patch to the GBARunner2 ARM7 SIO bridge. The patch applies cleanly to the pinned upstream revision, and both ARM7 and ARM9 ELF files compile and link.
+
+The remaining build issue is the final `.nds` packaging step: current Linux devkitPro `ndstool` reports a PHDR 3 physical-address mismatch. The same mismatch was reproduced on unmodified upstream GBARunner2 using the same toolchain and only the RTC compatibility shim, so the packaging issue is not specific to the NiFi changes. The patched runner is not yet available as a ready-to-copy `.nds` file.
+
+Next: resolve the upstream/toolchain packaging mismatch, then test automatic discovery on New 3DS + DS Lite and verify a complete Mario Kart race.
 
 The user-provided USA ROM was matched to the public `jellees/mksc` target revision:
 - Game code: `AMKE`
