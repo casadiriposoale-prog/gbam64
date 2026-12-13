@@ -51,9 +51,10 @@ The experimental patch in `patches/GBARunner2-wifi-link/0001-nifi-auto-discovery
 targets the exact upstream `wifi_link` base commit
 `0b8bbe3a331cee8a23cd292b0716ed7f997fce29`. It broadcasts a discovery frame,
 learns the peer MAC internally, and deterministically assigns master/slave roles.
-No user-entered MAC addresses are required. The shared SIO work structure keeps
-its legacy MAC fields only to preserve the ARM7/ARM9 memory layout; the settings
-parser no longer reads or writes those fields.
+No user-entered MAC addresses are required. The shared SIO work structure and
+ARM9 settings/VRAM code are left unchanged to preserve their layout. Any old
+`masterMac` / `slaveMac` values in an INI file are ignored by the patched SIO
+bridge; users do not need to add or edit them.
 
 Important protocol distinction: the standalone 0.3 diagnostic uses an IEEE 802.11
 header followed by LLC/SNAP and its own payload. The existing GBARunner2
