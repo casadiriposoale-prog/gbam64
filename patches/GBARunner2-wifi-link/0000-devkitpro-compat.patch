@@ -1,0 +1,27 @@
+diff --git a/arm7/source/main.cpp b/arm7/source/main.cpp
+--- a/arm7/source/main.cpp
++++ b/arm7/source/main.cpp
+@@ -12,3 +12,11 @@
+ #include "sio/sio.h"
+ #include "rtc.h"
+ 
++// RTC command constants from older libnds clock.h.
++#ifndef READ_TIME_AND_DATE
++#define READ_TIME_AND_DATE 0x65
++#endif
++#ifndef READ_STATUS_REG1
++#define READ_STATUS_REG1 0x61
++#endif
++
+diff --git a/arm7/source/rtc.cpp b/arm7/source/rtc.cpp
+--- a/arm7/source/rtc.cpp
++++ b/arm7/source/rtc.cpp
+@@ -1,4 +1,8 @@
+ #include <nds.h>
+ #include "swi.h"
+ #include "rtc.h"
+ 
++#ifndef RTC_CR8
++#define RTC_CR8 (*(vu8*)0x04000138)
++#endif
++
